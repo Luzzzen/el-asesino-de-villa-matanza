@@ -1,22 +1,22 @@
 const ROLES = {
   asesino: {
     nombre: 'El Asesino',
-    desc: 'Cada noche elegís a quién eliminar. Ganá sobreviviendo y reduciendo a los inocentes.',
+    desc: 'Cada noche elegís a quién eliminar. No podés elegir a tu Secuaz. Ganás cuando quede un solo inocente con vida.',
     villano: true
   },
   secuaz: {
     nombre: 'El Secuaz',
-    desc: 'Sabés quién es el Asesino y conocés los roles de todos esta ronda. No matás, pero ganás con él. Usá esa información para protegerlo.',
+    desc: 'Conocés al Asesino y ganás con él. No matás, pero cada noche descubrís el rol de un jugador. Usá esa información para protegerlo.',
     villano: true
   },
   testigo: {
     nombre: 'El Testigo',
-    desc: 'Esta ronda recibís una pista sobre los villanos. Si morís antes de revelarla, se pierde.',
+    desc: 'Cada noche elegís a quién espiar y descubrís si es un villano. Qué hacés con esa información es cosa tuya.',
     villano: false
   },
   cobarde: {
     nombre: 'El Cobarde',
-    desc: 'Huiste a tiempo. No podés ser asesinado esta noche, pero tampoco podés votar hoy.',
+    desc: 'Huiste a tiempo. Esta noche no te pueden matar, pero mañana no podés votar.',
     villano: false
   },
   sacrificio: {
@@ -26,7 +26,12 @@ const ROLES = {
   },
   medium: {
     nombre: 'El Médium',
-    desc: 'Podés invocar el voto de un jugador eliminado. El teléfono te indicará a quién pasárselo.',
+    desc: 'Cada noche podés elegir a un muerto. Su voto va a contar en la votación de mañana.',
+    villano: false
+  },
+  vengador: {
+    nombre: 'El Vengador',
+    desc: 'Si morís esta ronda, de noche o por votación, te llevás al Secuaz con vos.',
     villano: false
   },
   extra: {
@@ -36,9 +41,5 @@ const ROLES = {
   }
 };
 
-const ROLES_FALSOS = ['testigo', 'cobarde', 'sacrificio', 'medium', 'extra'];
-
-function getRolFalso(rolReal) {
-  const opciones = ROLES_FALSOS.filter(r => r !== rolReal);
-  return opciones[Math.floor(Math.random() * opciones.length)];
-}
+// Roles que un villano puede fingir (se filtran según la ronda y el modo)
+const ROLES_FALSOS = ['testigo', 'cobarde', 'sacrificio', 'medium', 'vengador', 'extra'];

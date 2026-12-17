@@ -17,38 +17,43 @@
 
     <p class="label">Modos de juego</p>
     <p class="instr-text"><span style="color:#e8e8e8">Asesino Solo</span> — 5 a 6 jugadores. Un único Asesino contra todos.</p>
-    <p class="instr-text"><span style="color:#e8e8e8">Asesino + Cómplice</span> — 7 o más jugadores. El Asesino cuenta con un Secuaz aliado.</p>
+    <p class="instr-text"><span style="color:#e8e8e8">Asesino + Cómplice</span> — 7 a 12 jugadores. El Asesino cuenta con un Secuaz aliado.</p>
 
     <div class="bloodline"></div>
 
     <p class="label">Objetivo</p>
-    <p class="instr-text">Los sobrevivientes deben descubrir y eliminar al Asesino antes de que sea demasiado tarde. Los villanos ganan si logran reducir al grupo hasta quedar en igualdad numérica.</p>
+    <p class="instr-text">Los sobrevivientes deben descubrir y eliminar al Asesino. Los villanos ganan si logran que quede un solo inocente con vida.</p>
 
     <div class="bloodline"></div>
 
     <p class="label">Roles villanos</p>
+    <p class="instr-text">El Asesino y el Secuaz son los mismos durante toda la partida.</p>
 
     <p class="instr-rol">🔪 El Asesino</p>
-    <p class="instr-text">Cada noche elige en secreto a quién eliminar. Conoce a su Secuaz. Si es descubierto y eliminado, los villanos pierden.</p>
+    <p class="instr-text">Cada noche elige en secreto a quién eliminar. Es obligatorio y no puede elegir a su Secuaz. Si lo eliminan por votación, los villanos pierden.</p>
 
     <p class="instr-rol">😈 El Secuaz</p>
-    <p class="instr-text">Conoce al Asesino y gana con él, pero no mata. Cada noche ve los roles de todos los jugadores vivos y puede dejar una sugerencia de víctima al Asesino. Su rol es encubrirlo desde adentro.</p>
+    <p class="instr-text">Conoce al Asesino y gana con él, pero no mata. Cada noche descubre el rol de un jugador al azar (no repite a nadie hasta haber visto a todos). Si le toca antes que al Asesino, puede dejarle una sugerencia de víctima; si le toca después, ve a quién eligió.</p>
 
     <div class="bloodline"></div>
 
     <p class="label">Roles de sobrevivientes</p>
+    <p class="instr-text">Cambian en cada ronda. No todos aparecen siempre.</p>
 
     <p class="instr-rol">🔦 El Testigo</p>
-    <p class="instr-text">Recibe una pista sobre los villanos al inicio de la noche. Si muere antes de revelarla, la pista se pierde para siempre.</p>
+    <p class="instr-text">Cada noche elige a quién espiar y descubre si es un villano o no. Puede contarlo, callarlo o mentir: es su decisión.</p>
 
     <p class="instr-rol">🐔 El Cobarde</p>
-    <p class="instr-text">Huyó a tiempo. No puede ser asesinado esta noche, pero tampoco puede votar al día siguiente. Si el Asesino lo elige, nadie muere esa ronda.</p>
+    <p class="instr-text">Huyó a tiempo. No puede ser asesinado esa noche: si el Asesino lo elige, nadie muere. Al día siguiente no puede votar, pero el teléfono igual pasa por él para que nadie lo note.</p>
 
     <p class="instr-rol">🩸 El Sacrificio</p>
     <p class="instr-text">Elige a alguien para proteger durante la noche. Si el Asesino elige a esa persona, El Sacrificio muere en su lugar.</p>
 
     <p class="instr-rol">🕯️ El Médium</p>
-    <p class="instr-text">Puede invocar el voto de un jugador ya eliminado. Ese voto cuenta en la votación del día. No disponible en la primera ronda.</p>
+    <p class="instr-text">De noche elige a qué jugador eliminado invocar. Al final de la votación del día, el teléfono pasa a ese jugador y su voto cuenta. Si el Médium muere esa noche, la invocación se pierde. No aparece en la primera ronda.</p>
+
+    <p class="instr-rol">⚔️ El Vengador</p>
+    <p class="instr-text">Solo en partidas con Secuaz. Si muere esa ronda, de noche o por votación, se lleva al Secuaz con él.</p>
 
     <p class="instr-rol">🎬 El Extra</p>
     <p class="instr-text">Sin habilidades esta ronda. Sobrevivir ya es bastante.</p>
@@ -58,25 +63,25 @@
     <p class="label">Cómo se juega</p>
 
     <p class="instr-paso">1. NOCHE</p>
-    <p class="instr-text">El teléfono pasa por cada jugador en orden aleatorio. Cada uno toca para ver su acción nocturna y tiene 10 segundos antes de poder continuar. Nadie debe mostrar su pantalla.</p>
+    <p class="instr-text">El teléfono pasa por cada jugador en orden aleatorio. Cada uno ve su acción y tiene que esperar 10 segundos antes de continuar, así el tiempo no delata a nadie.</p>
 
     <p class="instr-paso">2. DÍA</p>
-    <p class="instr-text">Se revela quién fue eliminado durante la noche (si hubo víctima).</p>
+    <p class="instr-text">Se revela quién murió durante la noche y cuál era su rol.</p>
 
     <p class="instr-paso">3. DEBATE</p>
     <p class="instr-text">El grupo discute libremente. Acusen, defiendan, mientan. Cuando estén listos, inician la votación.</p>
 
     <p class="instr-paso">4. VOTACIÓN</p>
-    <p class="instr-text">El teléfono pasa por cada jugador vivo en privado. Cada uno vota a quién eliminar. El más votado es eliminado. En caso de empate, nadie muere esa ronda.</p>
+    <p class="instr-text">El teléfono pasa por cada jugador vivo y cada uno vota en privado. El más votado es eliminado. Si hay empate, se vota de nuevo solo entre los empatados; si vuelven a empatar, no muere nadie.</p>
 
     <p class="instr-paso">5. NUEVA RONDA</p>
-    <p class="instr-text">Los roles se redistribuyen entre los sobrevivientes y comienza una nueva noche.</p>
+    <p class="instr-text">Los roles de los sobrevivientes inocentes se redistribuyen y empieza una nueva noche.</p>
 
     <div class="bloodline"></div>
 
     <p class="label">Condiciones de victoria</p>
-    <p class="instr-text" style="margin-bottom: 8px;"><span style="color:#e8e8e8">Sobrevivientes ganan</span> — si votan y eliminan al Asesino.</p>
-    <p class="instr-text"><span style="color:#8b0000">Villanos ganan</span> — cuando los jugadores vivos son igual o menor al número de villanos vivos.</p>
+    <p class="instr-text" style="margin-bottom: 8px;"><span style="color:#e8e8e8">Sobrevivientes ganan</span> — si eliminan al Asesino por votación.</p>
+    <p class="instr-text"><span style="color:#8b0000">Villanos ganan</span> — cuando queda un solo inocente con vida. El Secuaz no cuenta: aunque siga vivo, la partida sigue mientras haya al menos dos inocentes.</p>
 
     <div class="bloodline"></div>
 

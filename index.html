@@ -26,7 +26,7 @@
       </button>
       <button class="mode-btn" onclick="selectMode('complice')">
         <span class="mode-name">Asesino + Cómplice</span>
-        <span class="mode-players">7 o más jugadores</span>
+        <span class="mode-players">7 a 12 jugadores</span>
       </button>
     </div>
     <a href="instrucciones.html" class="btn-instrucciones" style="margin-top:1.5rem">INSTRUCCIONES</a>
@@ -112,6 +112,7 @@
       <div class="bloodline"></div>
       <p class="rol-desc" id="nightActionDesc"></p>
       <p class="rol-falso-hint" id="nightRolFalso" style="display:none"></p>
+      <p class="rol-desc" id="nightResult" style="display:none; color:#e8e8e8; margin-top:1rem"></p>
 
       <!-- Lista de jugadores (asesino / guardián / secuaz-sugerencia) -->
       <div id="nightPlayerPicker" style="display:none">
@@ -124,6 +125,7 @@
         <p class="timer-text" id="timerText">10</p>
       </div>
 
+      <p class="warning" id="nightHint" style="font-size: 12px; color: #8b0000; text-align: center; margin-top: 10px;"></p>
       <button class="btn-primary" id="nightContinueBtn" style="display:none" onclick="nextNightPlayer()">CONTINUAR</button>
     </div>
   </div>
@@ -166,7 +168,10 @@
     <div class="container">
       <p class="label" id="voteActionLabel">¿A quién eliminás?</p>
       <div class="bloodline"></div>
+      <p class="rol-desc" id="voteActionDesc" style="display:none"></p>
       <div id="votePickerList" class="picker-list"></div>
+      <div class="timer-wrap" id="voteTimerWrap"></div>
+      <button class="btn-primary" id="voteSkipBtn" type="button" style="display:none">CONTINUAR</button>
     </div>
   </div>
 
@@ -203,7 +208,8 @@
   </div>
 </div>
   
-  <script src="js/roles.js"></script>
-  <script src="js/game.js?v=0.9.7"></script>
+  <script src="js/roles.js?v=1.1.0"></script>
+  <script src="js/textos.js?v=1.1.0"></script>
+  <script src="js/game.js?v=1.1.0"></script>
 </body>
 </html>
