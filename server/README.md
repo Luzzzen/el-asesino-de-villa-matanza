@@ -97,6 +97,7 @@ y abrí el juego desde la compu con Live Server de VS Code (no desde GitHub Page
 
 ## Tests
 
+
 Con `npx wrangler dev --var DEBUG:1` corriendo, en otra terminal:
 ```
 node test/bots.mjs 20
