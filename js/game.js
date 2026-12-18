@@ -17,12 +17,8 @@ let debateInterval = null;
 let nightTimerDone = false;
 
 // ── UTILIDADES ────────────────────────────────────────
-function escapeHtml(str) {
-  return String(str ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
-}
-const blankPlayer = () => ({ name: '' });
+const blankPlayer = () => ({ name: '', avatar: null });
+const avatarDe = name => E.avatarOf(state, name);
 const limites = () => E.LIMITES[state.mode] || E.LIMITES.solo;
 
 // ── PANTALLAS ─────────────────────────────────────────
@@ -54,29 +50,15 @@ function showTransition(text, callback) {
 function renderPicker(listEl, options, selected, onSelect) {
   listEl.innerHTML = '';
   options.forEach(name => {
-    const btn = document.createElement('button');
-    btn.className = 'picker-btn' + (name === selected ? ' selected' : '');
-    btn.type = 'button';
-    btn.textContent = name;
+    const btn = crearBotonJugador(name, avatarDe(name), name === selected);
     btn.disabled = !onSelect;
     if (onSelect) btn.onclick = () => onSelect(name, btn);
     listEl.appendChild(btn);
   });
 }
 
-// Bloque de muertes (texto + nombre + rol), todo escapado
-function deathsHtml(deaths) {
-  return deaths.map(d => `
-    <div class="death-block" style="margin-bottom:1.5rem">
-      <p class="rol-desc" style="margin-bottom:0.5rem">${escapeHtml(d.text)}</p>
-      <h2 class="rol-nombre" style="margin-bottom:0.25rem">${escapeHtml(d.name.toUpperCase())}</h2>
-      <p class="rol-desc">${escapeHtml(d.rol)}</p>
-    </div>`).join('');
-}
-
-function noDeathsHtml() {
-  return `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">${escapeHtml(t('nadieMurioTitulo'))}</h2><p class="rol-desc">${escapeHtml(t('nadieMurioDesc'))}</p>`;
-}
+const deathsHtml = muertesHtml;
+const noDeathsHtml = nadieMurioHtml;
 
 // ── MODO DE JUEGO ─────────────────────────────────────
 function selectMode(mode) {
@@ -99,13 +81,13 @@ function renderPlayers() {
     const row = document.createElement('div');
     row.className = 'player-row';
     row.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <span class="player-num">JUGADOR ${String(i + 1).padStart(2, '0')}</span>
-        ${playerData.length > 1 ? '<button class="btn-remove" type="button">✕</button>' : ''}
-      </div>
+      <button class="avatar-pick" type="button" aria-label="Elegir cara del jugador ${i + 1}">${avatarHtml(player.avatar)}</button>
       <div class="player-fields">
+        <span class="player-num">Jugador ${String(i + 1).padStart(2, '0')}</span>
         <input class="vm-input" type="text" placeholder="Nombre..." maxlength="20" />
-      </div>`;
+      </div>
+      ${playerData.length > 1 ? `<button class="btn-remove" type="button" aria-label="Quitar jugador ${i + 1}">✕</button>` : ''}`;
+    row.querySelector('.avatar-pick').addEventListener('click', () => openAvatarPicker(i));
     const nameIn = row.querySelector('input');
     nameIn.value = player.name || '';
     nameIn.addEventListener('input', () => updatePlayerName(i, nameIn.value));
@@ -172,6 +154,46 @@ function removePlayer(i) {
   }
 }
 
+// ── ELEGIR CARA (setup) ───────────────────────────────
+let avatarPickIndex = null;
+
+function openAvatarPicker(i) {
+  avatarPickIndex = i;
+  const grid = document.getElementById('avatarGrid');
+  const usados = new Map();
+  playerData.forEach((p, j) => { if (j !== i && p.avatar) usados.set(p.avatar, p.name || `Jugador ${j + 1}`); });
+  grid.innerHTML = '';
+  AVATARES.forEach(a => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'avatar-opcion' + (playerData[i].avatar === a.id ? ' elegido' : '');
+    const quien = usados.get(a.id);
+    btn.disabled = !!quien;
+    btn.innerHTML = avatarHtml(a.id) + `<span>${escapeHtml(quien ? `Lo tiene ${quien}` : a.nombre)}</span>`;
+    btn.addEventListener('click', () => chooseAvatar(a.id));
+    grid.appendChild(btn);
+  });
+  document.getElementById('avatarModal').style.display = 'flex';
+}
+
+function chooseAvatar(id) {
+  if (avatarPickIndex === null || !playerData[avatarPickIndex]) return;
+  playerData[avatarPickIndex].avatar = id;
+  // Si el nombre está vacío, sugiere el del avatar
+  if (id && !playerData[avatarPickIndex].name) {
+    const a = AVATARES.find(x => x.id === id);
+    if (a) playerData[avatarPickIndex].name = a.nombre;
+  }
+  closeAvatarPicker();
+  saveState();
+  renderPlayers();
+}
+
+function closeAvatarPicker() {
+  avatarPickIndex = null;
+  document.getElementById('avatarModal').style.display = 'none';
+}
+
 // ── ROLES ─────────────────────────────────────────────
 function goToRoles() {
   if (setupError()) { updateCounter(); return; }
@@ -180,6 +202,7 @@ function goToRoles() {
     rolesFalsos: state.rolesFalsos,
     debateSeconds: state.debateSeconds,
     names: playerData.map(p => p.name),
+    avatars: playerData.map(p => p.avatar || null),
   });
   state.currentRoleIndex = 0;
   saveState();
@@ -190,6 +213,7 @@ function showNextRoleScreen() {
   const current = state.assignments[state.currentRoleIndex];
   if (!current) { startNight(); return; }
   document.getElementById('rolePlayerName').textContent = current.name.toUpperCase();
+  document.getElementById('rolePlayerAvatar').innerHTML = avatarHtml(avatarDe(current.name), 'llamada-img');
   showScreen('screen-roles');
 }
 
@@ -197,12 +221,11 @@ function revealRole() {
   const current = state.assignments[state.currentRoleIndex];
   if (!current) return;
   const card = E.roleCard(state, current.name);
-  document.getElementById('revealRoleName').textContent = card.nombre.toUpperCase();
-  document.getElementById('revealRoleDesc').textContent = card.desc;
+  document.getElementById('revealCard').innerHTML = cartaHtml({ name: card.name, avatar: card.avatar, role: card.role, nombreRol: card.nombre, desc: card.desc });
   const ve = document.getElementById('villainExtra');
   if (card.complice) {
     ve.style.display = 'block';
-    document.getElementById('compliceNombre').textContent = card.complice.toUpperCase();
+    document.getElementById('compliceNombre').innerHTML = chipHtml(card.complice, card.compliceAvatar);
   } else {
     ve.style.display = 'none';
   }
@@ -228,6 +251,7 @@ function showNightPass() {
   clearTimer();
   if (state.nightIndex >= state.nightOrder.length) { resolveNight(); return; }
   document.getElementById('nightPlayerName').textContent = state.nightOrder[state.nightIndex].toUpperCase();
+  document.getElementById('nightPlayerAvatar').innerHTML = avatarHtml(avatarDe(state.nightOrder[state.nightIndex]), 'llamada-img');
   document.getElementById('nightRoundNum').textContent = state.round;
   showScreen('screen-night-pass');
 }
@@ -238,6 +262,7 @@ function renderNightAction() {
   const name = currentNightPlayer();
   const v = E.nightView(state, name);
   document.getElementById('nightActionLabel').textContent = `Tu rol: ${v.roleName}`;
+  document.getElementById('nightRoleBadge').innerHTML = rolBadgeHtml(v.role, 'rol-badge-sm');
   document.getElementById('nightActionTitle').textContent = v.title;
   document.getElementById('nightActionDesc').textContent = v.desc;
 
@@ -323,7 +348,7 @@ function startDebate() {
 function renderDebate() {
   document.getElementById('debateRoundNum').textContent = state.round;
   document.getElementById('debateAlivePlayers').innerHTML =
-    state.alive.map(p => `<span class="alive-chip">${escapeHtml(p)}</span>`).join('');
+    state.alive.map(p => chipHtml(p, avatarDe(p))).join('');
   startDebateTimer();
   showScreen('screen-debate');
 }
@@ -368,6 +393,7 @@ function showVotePass() {
   const turn = currentVoter();
   if (!turn) { resolveVote(); return; }
   document.getElementById('votePlayerName').textContent = turn.name.toUpperCase();
+  document.getElementById('votePlayerAvatar').innerHTML = avatarHtml(avatarDe(turn.name), 'llamada-img');
   document.getElementById('voteRoundNum').textContent = state.round + (state.voteRound === 2 ? ' — Desempate' : '');
   const instr = document.querySelector('#screen-vote-pass .instruccion');
   if (instr) instr.textContent = turn.medium ? t('votoInvocadoInstr') : 'Votá en privado.\nNo muestres tu pantalla.';
@@ -430,17 +456,17 @@ function renderVoteResult() {
   const lv = state.lastVote || { deaths: [], tied: [] };
   const content = document.getElementById('voteResultContent');
   const btn = document.getElementById('voteResultBtn');
-  const titulo = txt => `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">${escapeHtml(txt)}</h2>`;
+  const bloque = (titulo, texto) => `<div class="muerte"><h2 class="muerte-nombre">${escapeHtml(titulo)}</h2><p class="narrativa">${escapeHtml(texto)}</p></div>`;
 
   if (state.phase === 'tie') {
-    content.innerHTML = titulo(t('empateTitulo')) + `<p class="rol-desc">${escapeHtml(t('empateDesc', { nombres: lv.tied.join(', ') }))}</p>`;
-    btn.textContent = 'DESEMPATE';
+    content.innerHTML = bloque(t('empateTitulo'), t('empateDesc', { nombres: lv.tied.join(', ') }));
+    btn.textContent = 'Desempate';
   } else if (!lv.deaths.length) {
-    content.innerHTML = titulo(t('empateDobleTitulo')) + `<p class="rol-desc">${escapeHtml(t('empateDobleDesc'))}</p>`;
-    btn.textContent = 'SIGUIENTE RONDA';
+    content.innerHTML = bloque(t('empateDobleTitulo'), t('empateDobleDesc'));
+    btn.textContent = 'Siguiente ronda';
   } else {
     content.innerHTML = deathsHtml(lv.deaths);
-    btn.textContent = state.phase === 'gameover' ? 'VER RESULTADO' : 'SIGUIENTE RONDA';
+    btn.textContent = state.phase === 'gameover' ? 'Ver resultado' : 'Siguiente ronda';
   }
   showScreen('screen-vote-result');
 }
@@ -466,9 +492,7 @@ function renderGameOver() {
   title.textContent = info.title;
   title.style.color = info.win ? '#e8e8e8' : '#8b0000';
   document.getElementById('gameoverDesc').textContent = info.desc;
-  document.getElementById('gameoverRoles').innerHTML = info.villains
-    .map(v => `<div class="gameover-role-row"><span>${escapeHtml(v.name)}</span><span class="villain-tag">${escapeHtml(v.rol)}</span></div>`)
-    .join('');
+  document.getElementById('gameoverRoles').innerHTML = villanosHtml(info.villains);
   showScreen('screen-gameover');
 }
 
@@ -529,7 +553,10 @@ function loadSaved() {
   try {
     const s = JSON.parse(localStorage.getItem(STORAGE_STATE) || 'null');
     const pd = JSON.parse(localStorage.getItem(STORAGE_PLAYERS) || 'null');
-    if (Array.isArray(pd) && pd.length) playerData = pd.map(p => ({ name: String((p && p.name) || '') }));
+    if (Array.isArray(pd) && pd.length) playerData = pd.map(p => ({
+      name: String((p && p.name) || ''),
+      avatar: p && typeof p.avatar === 'string' && isAvatarId(p.avatar) ? p.avatar : null,
+    }));
     if (s && typeof s === 'object') {
       // Partidas de versiones anteriores (sin ballots): se descartan, se conservan los jugadores
       const compatible = s.phase === 'setup' || ('ballots' in s && 'nightConfirmed' in s);

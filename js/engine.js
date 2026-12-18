@@ -33,6 +33,7 @@ const VMEngine = (() => {
   const assignmentOf = (s, name) => s.assignments.find(a => a.name === name);
   const roleOf = (s, name) => (assignmentOf(s, name) || {}).role || 'extra';
   const rolPublico = (s, name) => { const a = assignmentOf(s, name); return a ? ROLES[a.role].nombre : ''; };
+  const avatarOf = (s, name) => (s.avatars && s.avatars[name]) || null;
 
   function validateNames(mode, names) {
     const lim = LIMITES[mode];
@@ -58,16 +59,22 @@ const VMEngine = (() => {
       debateEndsAt: null,
       voteRound: 1, voteCandidates: [], voteOrder: [], voteIndex: 0, ballots: {}, mediumPlayer: null,
       lastNight: null, lastVote: null, result: null,
+      avatars: {},
     };
   }
 
-  function newGame({ mode, rolesFalsos, debateSeconds, names }) {
+  function newGame({ mode, rolesFalsos, debateSeconds, names, avatars }) {
     const s = emptyState();
     s.mode = mode;
     s.rolesFalsos = !!rolesFalsos;
     s.debateSeconds = DEBATE_OPCIONES.includes(debateSeconds) ? debateSeconds : 0;
     s.players = names.map(n => n.trim());
     s.alive = [...s.players];
+    s.avatars = {};
+    s.players.forEach((n, i) => {
+      const a = avatars && avatars[i];
+      if (a && typeof isAvatarId === 'function' && isAvatarId(a)) s.avatars[n] = a;
+    });
     s.round = 1;
     s.assignments = assignRoles(s, s.alive);
     trackActiveRoles(s);
@@ -118,7 +125,7 @@ const VMEngine = (() => {
     const a = assignmentOf(s, name);
     if (!a) return null;
     const rol = ROLES[a.role];
-    return { role: a.role, nombre: rol.nombre, desc: rol.desc, complice: rol.villano ? a.complice : null };
+    return { role: a.role, nombre: rol.nombre, desc: rol.desc, complice: rol.villano ? a.complice : null, compliceAvatar: rol.villano && a.complice ? avatarOf(s, a.complice) : null, avatar: avatarOf(s, name), name };
   }
 
   // ── noche ──
@@ -255,7 +262,7 @@ const VMEngine = (() => {
       if (!s.alive.includes(n)) return;
       s.alive = s.alive.filter(p => p !== n);
       s.dead.push(n);
-      deaths.push({ name: n, cause: c, text: pickRandom(TEXTOS_MUERTE[c]), rol: rolPublico(s, n) });
+      deaths.push({ name: n, cause: c, text: pickRandom(TEXTOS_MUERTE[c]), rol: rolPublico(s, n), role: roleOf(s, n), avatar: avatarOf(s, n) });
     };
     die(name, cause);
     if (name === s.vengadorActive && secuazVivo(s)) die(secuazName(s), 'vengador');
@@ -363,13 +370,13 @@ const VMEngine = (() => {
       win,
       title: win ? t('ganaPuebloTitulo') : t(secuaz ? 'ganaVillanosTitulo' : 'ganaAsesinoTitulo'),
       desc: win ? t('ganaPuebloDesc', { nombre: asesino }) : t('ganaVillanosDesc'),
-      villains: [[asesino, 'asesino'], [secuaz, 'secuaz']].filter(([n]) => n).map(([n, r]) => ({ name: n, rol: ROLES[r].nombre })),
+      villains: [[asesino, 'asesino'], [secuaz, 'secuaz']].filter(([n]) => n).map(([n, r]) => ({ name: n, rol: ROLES[r].nombre, role: r, avatar: avatarOf(s, n) })),
     };
   }
 
   return {
     LIMITES, PROB_ROLES, DEBATE_OPCIONES,
-    shuffle, isVillain, asesinoName, secuazName, assignmentOf, roleOf, rolPublico, validateNames,
+    shuffle, isVillain, asesinoName, secuazName, assignmentOf, roleOf, rolPublico, avatarOf, validateNames,
     emptyState, newGame, roleCard,
     startNight, nightOptions, nightView, nightAct, nightConfirm, nightDone, resolveNight,
     startDebate, beginVoteRound, requiredVoters, voteOptions, castVote, votingDone, tally, resolveVote,

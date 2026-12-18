@@ -241,23 +241,24 @@ function showSalaToast(msg) {
 
 // ── render de la vista que manda el servidor ──
 const esc = s => escapeHtml(s);
-const titleHtml = txt => `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">${esc(txt)}</h2>`;
-const btnHtml = (act, label, extra = '') => `<button class="btn-primary" type="button" data-act="${act}" ${extra}>${esc(label)}</button>`;
+const btnHtml = (act, label, extra = '', cls = 'btn-primary') => `<button class="${cls}" type="button" data-act="${act}" ${extra}>${esc(label)}</button>`;
+const bloqueHtml = (titulo, texto) => `<div class="muerte"><h2 class="muerte-nombre">${esc(titulo)}</h2><p class="narrativa">${esc(texto)}</p></div>`;
+
+// Avatar de un jugador según la lista que manda el servidor
+const avatarDeSala = name => {
+  const p = sala.view && sala.view.players.find(x => x.name === name);
+  return p ? p.avatar : null;
+};
 
 function pickerHtml(options, selected, locked, kind) {
   return `<div class="picker-list">${options.map((name, i) =>
-    `<button class="picker-btn${name === selected ? ' selected' : ''}" type="button" data-pick="${i}" data-kind="${kind}" ${locked ? 'disabled' : ''}>${esc(name)}</button>`
+    `<button class="picker-btn${name === selected ? ' selected' : ''}" type="button" data-pick="${i}" data-kind="${kind}" ${locked ? 'disabled' : ''}>${avatarHtml(avatarDeSala(name), 'picker-img')}<span>${esc(name)}</span></button>`
   ).join('')}</div>`;
 }
 
-function salaDeathsHtml(deaths) {
-  if (!deaths || !deaths.length) return titleHtml(t('nadieMurioTitulo')) + `<p class="rol-desc">${esc(t('nadieMurioDesc'))}</p>`;
-  return deathsHtml(deaths);
-}
-
-function hostOrWait(v, act, label) {
-  return v.isHost ? btnHtml(act, label, 'style="margin-top:2rem"')
-                  : `<p class="instruccion" style="margin-top:2rem">Esperando a ${esc(v.hostName)}…</p>`;
+function hostOrWait(v, act, label, cls) {
+  return v.isHost ? btnHtml(act, label, 'style="margin-top:auto"', cls)
+                  : `<p class="instruccion" style="margin-top:auto;text-align:center">Esperando a ${esc(v.hostName)}…</p>`;
 }
 
 function renderOnline() {
@@ -265,53 +266,55 @@ function renderOnline() {
   if (!v) return;
   const root = document.getElementById('onlineRoot');
   const d = v.data || {};
-  let html = `<p class="label" style="opacity:0.6">Sala ${esc(v.code)} · ${esc(v.you.name)}${v.round ? ` · Ronda ${v.round}` : ''}${v.round && v.alive === false ? ' · Muerto' : ''}</p>`;
+  let html = `<div class="sala-cabecera"><span>Sala ${esc(v.code)}${v.round ? ` · Ronda ${v.round}` : ''}${v.round && v.alive === false ? ' · Muerto' : ''}</span><span>Jugás como <b>${esc(v.you.name)}</b></span></div>`;
   if (!v.hostOnline && !v.isHost) {
-    html += `<div class="villain-extra" style="display:block;margin-bottom:1rem"><p class="rol-desc">${esc(v.hostName)} (anfitrión) se desconectó.</p>${btnHtml('takeHost', 'TOMAR EL CONTROL')}</div>`;
+    html += `<div class="aviso-host"><p class="narrativa">${esc(v.hostName)} (anfitrión) se desconectó.</p>${btnHtml('takeHost', 'Tomar el control', 'style="margin:10px 0 0"', 'btn-secundario')}</div>`;
   }
 
   switch (v.screen) {
     case 'lobby': html += lobbyHtml(v); break;
     case 'role':
-      html += `<p class="label">Tu rol</p><h2 class="rol-nombre">${esc(d.nombre.toUpperCase())}</h2><div class="bloodline"></div><p class="rol-desc">${esc(d.desc)}</p>`;
-      if (d.complice) html += `<div class="villain-extra" style="display:block"><p class="label" style="margin-top:1.5rem">Tu cómplice</p><p class="complice-nombre">${esc(d.complice.toUpperCase())}</p></div>`;
-      html += btnHtml('ackRole', 'ENTENDIDO', 'style="margin-top:2rem"');
+      html += `<p class="label">Tu rol esta ronda</p>`;
+      html += cartaHtml({ name: v.you.name, avatar: d.avatar, role: d.role, nombreRol: d.nombre, desc: d.desc });
+      if (d.complice) html += `<div class="villain-extra"><p class="label">Tu cómplice</p>${chipHtml(d.complice, d.compliceAvatar)}</div>`;
+      html += `<p class="instruccion" style="margin-top:1.25rem">Tu cara es la misma toda la partida. El símbolo es tu rol de esta ronda.</p>`;
+      html += btnHtml('ackRole', 'Entendido', 'style="margin-top:auto"');
       break;
     case 'night': html += nightHtml(v); break;
     case 'wait':
-      html += `<p class="label">${esc(d.title || '')}</p><div class="bloodline"></div><p class="instruccion">${esc(d.msg || '')}</p>`;
-      if (d.pending) html += `<p class="rol-desc">Faltan ${d.pending}.</p>`;
-      if (v.isHost && d.offline) html += btnHtml('force', `SEGUIR SIN LOS DESCONECTADOS (${d.offline})`, 'style="margin-top:2rem"');
+      html += `<p class="label">${esc(d.title || '')}</p><p class="narrativa" style="font-size:18px;margin:1rem 0">${esc(d.msg || '')}</p>`;
+      if (d.pending) html += `<p class="instruccion">Faltan ${d.pending}.</p>`;
+      if (v.isHost && d.offline) html += btnHtml('force', `Seguir sin los desconectados (${d.offline})`, 'style="margin-top:auto"', 'btn-secundario');
       break;
     case 'day':
-      html += `<p class="label">Amaneció en Villa Matanza</p><div class="bloodline"></div>${salaDeathsHtml(d.deaths)}${hostOrWait(v, 'advance', 'INICIAR DEBATE')}`;
+      html += `<p class="label">Amaneció en Villa Matanza</p>${d.deaths && d.deaths.length ? muertesHtml(d.deaths) : nadieMurioHtml()}${hostOrWait(v, 'advance', 'Iniciar debate', 'btn-secundario')}`;
       break;
     case 'debate':
-      html += `<p class="label">Debate</p>${titleHtml('Discutan entre ustedes')}<div class="bloodline"></div>`;
-      html += `<p class="timer-text" id="salaDebateTimer" style="font-size:32px"></p>`;
-      html += `<div class="alive-list">${v.players.filter(p => p.alive).map(p => `<span class="alive-chip">${esc(p.name)}</span>`).join('')}</div>`;
-      html += hostOrWait(v, 'advance', 'INICIAR VOTACIÓN');
+      html += `<p class="label">Debate</p><h2 class="nombre-jugador" style="font-size:48px">Discutan entre ustedes</h2>`;
+      html += `<p class="timer-text" id="salaDebateTimer" style="font-size:40px"></p>`;
+      html += `<p class="label" style="margin-top:1rem">Siguen con vida</p><div class="alive-list">${v.players.filter(p => p.alive).map(p => chipHtml(p.name, p.avatar)).join('')}</div>`;
+      html += hostOrWait(v, 'advance', 'Iniciar votación');
       break;
     case 'vote':
-      html += `<p class="label">${esc(d.medium ? t('votoInvocadoLabel', { nombre: v.you.name }) : t('votarPregunta'))}</p><div class="bloodline"></div>`;
+      html += `<p class="label">Votación</p><h2 class="rol-nombre">${esc(d.medium ? t('votoInvocadoLabel', { nombre: v.you.name }) : t('votarPregunta'))}</h2>`;
       if (d.medium) html += `<p class="rol-desc">${esc(t('votoInvocadoInstr'))}</p>`;
       if (d.desempate) html += `<p class="rol-desc">${esc(t('votarDesempate'))}</p>`;
       html += pickerHtml(d.options, null, false, 'vote');
       break;
     case 'tie':
-      html += `<p class="label">El pueblo decidió</p><div class="bloodline"></div>${titleHtml(t('empateTitulo'))}<p class="rol-desc">${esc(t('empateDesc', { nombres: d.tied.join(', ') }))}</p>${hostOrWait(v, 'advance', 'DESEMPATE')}`;
+      html += `<p class="label">El pueblo decidió</p>${bloqueHtml(t('empateTitulo'), t('empateDesc', { nombres: d.tied.join(', ') }))}${hostOrWait(v, 'advance', 'Desempate')}`;
       break;
     case 'voteResult':
-      html += `<p class="label">El pueblo decidió</p><div class="bloodline"></div>`;
-      html += d.deaths.length ? deathsHtml(d.deaths) : titleHtml(t('empateDobleTitulo')) + `<p class="rol-desc">${esc(t('empateDobleDesc'))}</p>`;
-      html += hostOrWait(v, 'advance', 'SIGUIENTE RONDA');
+      html += `<p class="label">El pueblo decidió</p>`;
+      html += d.deaths.length ? muertesHtml(d.deaths) : bloqueHtml(t('empateDobleTitulo'), t('empateDobleDesc'));
+      html += hostOrWait(v, 'advance', 'Siguiente ronda');
       break;
     case 'gameover':
-      if (d.last && d.last.length) html += deathsHtml(d.last) + '<div class="bloodline"></div>';
-      html += `<h1 class="titulo" style="color:${d.win ? '#e8e8e8' : '#8b0000'}">${esc(d.title)}</h1><div class="bloodline"></div><p class="rol-desc">${esc(d.desc)}</p>`;
-      html += `<div class="gameover-roles">${d.villains.map(x => `<div class="gameover-role-row"><span>${esc(x.name)}</span><span class="villain-tag">${esc(x.rol)}</span></div>`).join('')}</div>`;
-      html += v.isHost ? btnHtml('advance', 'VOLVER A LA SALA', 'style="margin-top:2rem"') : `<p class="instruccion" style="margin-top:2rem">Esperando a ${esc(v.hostName)}…</p>`;
-      html += btnHtml('leave', 'SALIR', 'style="margin-top:1rem"');
+      if (d.last && d.last.length) html += muertesHtml(d.last) + '<div class="sep"></div>';
+      html += `<p class="label">Fin de la partida</p><h1 class="titulo" style="color:${d.win ? 'var(--papel)' : 'var(--sangre)'}">${esc(d.title)}</h1><p class="narrativa">${esc(d.desc)}</p>`;
+      html += `<p class="label" style="margin-top:1.5rem">Los villanos eran</p><div class="gameover-roles">${villanosHtml(d.villains)}</div>`;
+      html += v.isHost ? btnHtml('advance', 'Volver a la sala', 'style="margin-top:2rem"') : `<p class="instruccion" style="margin-top:2rem;text-align:center">Esperando a ${esc(v.hostName)}…</p>`;
+      html += btnHtml('leave', 'Salir', '', 'btn-secundario');
       break;
   }
   root.innerHTML = html;
@@ -322,41 +325,51 @@ function renderOnline() {
 
 function lobbyHtml(v) {
   const s = v.settings;
-  let html = `<p class="label">Código de la sala</p><h1 class="titulo" style="letter-spacing:0.2em">${esc(v.code)}</h1>`;
-  if (v.isHost) {
-    html += `<div id="salaQr" style="background:#fff;padding:12px;width:max-content;margin:1rem auto">${qrSvg(salaLink(v.code))}</div>`;
-    html += `<p class="instruccion" style="text-align:center">Escaneen el QR o entren con el código.</p>`;
-  }
-  html += `<div class="bloodline"></div><p class="label">Jugadores (${v.players.length})</p><div class="player-list">`;
+  const yo = v.players.find(p => p.id === v.you.id) || {};
+  let html = `<div class="sala-codigo">`;
+  if (v.isHost) html += `<div class="sala-qr" id="salaQr" role="img" aria-label="Código QR de la sala">${qrSvg(salaLink(v.code))}</div>`;
+  html += `<div><p class="label" style="margin:0">Código</p><h1 class="titulo">${esc(v.code)}</h1><p class="narrativa" style="font-size:13px">${v.isHost ? 'Escaneen el QR o entren con el código.' : 'Compartí este código para que entren más.'}</p></div></div>`;
+
+  // Elegir mi cara
+  const tomadas = new Map(v.players.filter(p => p.avatar && p.id !== v.you.id).map(p => [p.avatar, p.name]));
+  html += `<p class="label" style="margin-top:1.75rem">Elegí tu cara</p><div class="avatar-grid">`;
+  html += AVATARES.map(a => {
+    const quien = tomadas.get(a.id);
+    return `<button class="avatar-opcion${yo.avatar === a.id ? ' elegido' : ''}" type="button" data-avatar="${esc(a.id)}" ${quien ? 'disabled' : ''}>${avatarHtml(a.id)}<span>${esc(quien ? `Lo eligió ${quien}` : (yo.avatar === a.id ? 'Vos' : a.nombre))}</span></button>`;
+  }).join('');
+  html += `</div>`;
+
+  html += `<div style="display:flex;justify-content:space-between;align-items:baseline"><p class="label">Alrededor de la fogata</p><p class="label">${v.players.length} de 12</p></div><div class="lista-sala">`;
   html += v.players.map(p => `
-    <div class="player-row" style="display:flex;justify-content:space-between;align-items:center">
-      <span>${p.online ? '●' : '○'} ${esc(p.name)}${p.id === v.you.id ? ' (vos)' : ''}${p.name === v.hostName ? ' · anfitrión' : ''}</span>
-      ${v.isHost && p.id !== v.you.id ? `<button class="btn-remove" type="button" data-kick="${esc(p.id)}">✕</button>` : ''}
+    <div class="fila-sala${p.online ? '' : ' offline'}">
+      ${avatarHtml(p.avatar, 'chip-img')}
+      <span class="quien">${esc(p.name)}${p.id === v.you.id ? ' <small>· vos</small>' : ''}${p.name === v.hostName ? ' <small>· anfitrión</small>' : ''}${p.online ? '' : ' <small>· desconectado</small>'}</span>
+      ${v.isHost && p.id !== v.you.id ? `<button class="btn-remove" type="button" data-kick="${esc(p.id)}" aria-label="Sacar a ${esc(p.name)} de la sala">✕</button>` : ''}
     </div>`).join('');
   html += `</div>`;
 
-  const modoTxt = s.mode === 'solo' ? 'Asesino Solo (5 a 6)' : 'Asesino + Cómplice (7 a 12)';
-  const debateTxt = s.debateSeconds ? `${s.debateSeconds} seg` : 'Sin límite';
+  const modoTxt = s.mode === 'solo' ? 'Asesino solo' : 'Asesino + cómplice';
+  const debateTxt = s.debateSeconds ? `Debate: ${s.debateSeconds} s` : 'Debate sin límite';
   if (v.isHost) {
     html += `
-      <div class="toggle-row"><span class="toggle-label">MODO</span>
-        <select class="vm-select" style="width:auto" data-setting="mode">
-          <option value="solo" ${s.mode === 'solo' ? 'selected' : ''}>Asesino Solo (5 a 6)</option>
-          <option value="complice" ${s.mode === 'complice' ? 'selected' : ''}>Asesino + Cómplice (7 a 12)</option>
+      <div class="toggle-row" style="margin-top:1rem"><span class="toggle-label">Modo</span>
+        <select class="vm-select" style="width:auto" data-setting="mode" aria-label="Modo">
+          <option value="solo" ${s.mode === 'solo' ? 'selected' : ''}>Asesino solo (5 a 6)</option>
+          <option value="complice" ${s.mode === 'complice' ? 'selected' : ''}>Asesino + cómplice (7 a 12)</option>
         </select></div>
-      <div class="toggle-row"><span class="toggle-label">ROLES FALSOS PARA VILLANOS</span>
-        <label class="switch"><input type="checkbox" data-setting="rolesFalsos" ${s.rolesFalsos ? 'checked' : ''}><span class="slider"></span></label></div>
-      <div class="toggle-row"><span class="toggle-label">TIEMPO DE DEBATE</span>
-        <select class="vm-select" style="width:auto" data-setting="debateSeconds">
+      <div class="toggle-row"><span class="toggle-label">Roles falsos para villanos</span>
+        <label class="switch"><input type="checkbox" data-setting="rolesFalsos" aria-label="Roles falsos para villanos" ${s.rolesFalsos ? 'checked' : ''}><span class="slider"></span></label></div>
+      <div class="toggle-row"><span class="toggle-label">Tiempo de debate</span>
+        <select class="vm-select" style="width:auto" data-setting="debateSeconds" aria-label="Tiempo de debate">
           ${[0, 30, 60, 90].map(n => `<option value="${n}" ${s.debateSeconds === n ? 'selected' : ''}>${n ? n + ' seg' : 'Sin límite'}</option>`).join('')}
         </select></div>`;
-    html += btnHtml('start', 'COMENZAR', v.data.startError ? 'disabled' : '');
-    html += `<p class="warning" style="font-size:11px;color:#8b0000;text-align:center;margin-top:10px">${esc(v.data.startError || '')}</p>`;
+    html += btnHtml('start', 'Comenzar', v.data.startError ? 'disabled' : '');
+    html += `<p class="warning">${esc(v.data.startError || '')}</p>`;
   } else {
-    html += `<p class="rol-desc">Modo: ${esc(modoTxt)}<br>Roles falsos: ${s.rolesFalsos ? 'sí' : 'no'}<br>Debate: ${esc(debateTxt)}</p>`;
-    html += `<p class="instruccion" style="margin-top:1.5rem">Esperando a que ${esc(v.hostName)} empiece la partida.</p>`;
+    html += `<div class="ajustes-sala"><span>${esc(modoTxt)}</span><span>Roles falsos: ${s.rolesFalsos ? 'sí' : 'no'}</span><span>${esc(debateTxt)}</span></div>`;
+    html += `<p class="instruccion" style="text-align:center">Esperando a que ${esc(v.hostName)} empiece la partida.</p>`;
   }
-  html += btnHtml('leave', 'SALIR DE LA SALA', 'style="margin-top:1.5rem"');
+  html += btnHtml('leave', 'Salir de la sala', '', 'btn-instrucciones');
   return html;
 }
 
@@ -368,14 +381,14 @@ function nightHtml(v) {
     sala.nightReadyAt = Date.now() + SALA_NIGHT_SECONDS * 1000;
     sala.sentConfirm = false;
   }
-  let html = `<p class="label">Noche · Tu rol: ${esc(d.roleName)}</p><h2 class="rol-nombre">${esc(d.title)}</h2><div class="bloodline"></div>`;
-  html += `<p class="rol-desc">${esc(d.desc)}</p>`;
+  let html = `<div class="rol-header">${rolBadgeHtml(d.role, 'rol-badge-sm')}<p class="label">Noche · Tu rol: ${esc(d.roleName)}</p></div>`;
+  html += `<h2 class="rol-nombre">${esc(d.title)}</h2><div class="bloodline"></div><p class="rol-desc">${esc(d.desc)}</p>`;
   if (d.rolFalso) html += `<p class="rol-falso-hint">${esc(d.rolFalso)}</p>`;
-  if (d.result) html += `<p class="rol-desc" style="color:#e8e8e8;margin-top:1rem">${esc(d.result)}</p>`;
+  if (d.result) html += `<p class="resultado">${esc(d.result)}</p>`;
   if (d.picker) html += pickerHtml(d.picker.options, d.picker.selected, d.picker.locked, 'night');
   html += `<div class="timer-wrap"><div class="timer-bar-bg"><div class="timer-bar" id="salaNightBar" style="width:100%"></div></div><p class="timer-text" id="salaNightText"></p></div>`;
-  html += `<p class="warning" id="salaNightHint" style="font-size:12px;color:#8b0000;text-align:center;margin-top:10px"></p>`;
-  html += btnHtml('nightConfirm', 'CONTINUAR', 'id="salaNightContinue" style="display:none"');
+  html += `<p class="warning" id="salaNightHint"></p>`;
+  html += btnHtml('nightConfirm', 'Continuar', 'id="salaNightContinue" style="display:none"');
   return html;
 }
 
@@ -440,6 +453,12 @@ document.addEventListener('click', e => {
   }
   const kick = e.target.closest('[data-kick]');
   if (kick) { salaSend({ t: 'kick', id: kick.dataset.kick }); return; }
+  const av = e.target.closest('[data-avatar]');
+  if (av && !av.disabled) {
+    const yo = v.players.find(p => p.id === v.you.id) || {};
+    salaSend({ t: 'avatar', id: yo.avatar === av.dataset.avatar ? null : av.dataset.avatar }); // tocar de nuevo la desmarca
+    return;
+  }
   const act = e.target.closest('[data-act]');
   if (!act || act.disabled) return;
   const a = act.dataset.act;

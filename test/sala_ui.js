@@ -11,7 +11,7 @@ const HTTP = 'http://localhost:8787';
 
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
   .replace(/<script[^>]*src=[^>]*><\/script>/g, '').replace(/<link[^>]*>/g, '');
-const scripts = ['js/config.js', 'js/vendor/qrcode.js', 'js/roles.js', 'js/textos.js', 'js/engine.js', 'js/game.js', 'js/sala.js']
+const scripts = ['js/config.js', 'js/vendor/qrcode.js', 'js/avatares.js', 'js/roles.js', 'js/textos.js', 'js/engine.js', 'js/ui.js', 'js/game.js', 'js/sala.js']
   .map(f => fs.readFileSync(path.join(dir, f), 'utf8'));
 // Reloj falso solo para timers de UI; la red es real
 const TIMERS = `(function(){
@@ -84,6 +84,20 @@ async function play() {
     }
     await until(() => phones.every(p => p.view() && p.view().players.length === n), 'todos en la sala');
 
+    // cada teléfono elige su cara tocando la grilla
+    for (const p of phones) {
+      const libres = [...p.d.querySelectorAll('[data-avatar]')].filter(b => !b.disabled);
+      if (libres.length && Math.random() < 0.85) { click(p, pick(libres)); await sleep(60); }
+    }
+    await sleep(300);
+    const caras = host.view().players.map(x => x.avatar).filter(Boolean);
+    must(caras.length > 0 && new Set(caras).size === caras.length, 'caras repetidas o ninguna');
+    for (const p of phones) {
+      const yo = p.view().players.find(x => x.id === p.view().you.id);
+      if (yo.avatar) must(p.d.querySelector(`[data-avatar="${yo.avatar}"]`).classList.contains('elegido'), 'mi cara no aparece marcada');
+      const ajenas = p.view().players.filter(x => x.avatar && x.id !== yo.id);
+      must(ajenas.every(x => p.d.querySelector(`[data-avatar="${x.avatar}"]`).disabled), 'cara ajena no bloqueada');
+    }
     // configuración del anfitrión desde los selects
     const sel = host.d.querySelector('[data-setting="mode"]');
     sel.value = mode; sel.dispatchEvent(new host.w.Event('change', { bubbles: true }));
@@ -98,7 +112,7 @@ async function play() {
       for (const p of phones) if (p.errors.length) throw new Fail('error JS: ' + p.errors[0].split('\n')[0]);
       for (const p of phones) {
         const root = p.d.getElementById('onlineRoot');
-        must(!root.querySelector('img') && !root.querySelector('b') && !p.w.__xss, 'XSS en la pantalla de sala');
+        must(!root.querySelector('img[src="x"], [onerror]') && ![...root.querySelectorAll('b')].some(b => b.textContent === 'x') && !p.w.__xss, 'XSS en la pantalla de sala');
       }
       const room = await (await fetch(`${HTTP}/sala/${code}/debug`)).json();
       const g = room.game;

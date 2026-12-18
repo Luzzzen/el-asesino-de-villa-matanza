@@ -78,6 +78,18 @@ async function playGame(opts = {}) {
     if (n < 12) await dup.connect({ t: 'join', name: names[1].toUpperCase() }).then(() => { throw new Fail('se aceptó un nombre repetido'); }, e => { if (!/nombre/.test(e.message)) throw e; });
     dup.close();
 
+    // caras: cada bot pide una al azar; dos no pueden tener la misma
+    const IDS = ['ailen','felipe','florencia','giuliana','leonel','malena','maria','mauro','maximiliano','nazareno','neri'];
+    for (const b of bots) if (Math.random() < 0.8) b.send({ t: 'avatar', id: pick(IDS) });
+    host.send({ t: 'avatar', id: '../hack' });
+    await sleep(150);
+    const caras = host.view.players.map(p => p.avatar).filter(Boolean);
+    must(new Set(caras).size === caras.length, 'dos jugadores con la misma cara');
+    must(caras.every(c => IDS.includes(c)), 'cara inválida aceptada');
+    const caraDe = Object.fromEntries(host.view.players.map(p => [p.name, p.avatar]));
+    opts.caraDe = caraDe;
+    must(host.errors.some(e => e.code === 'avatar'), 'no rechazó la cara falsa');
+    bots.forEach(b => { b.errors = b.errors.filter(e => e.code !== 'avatar'); });
     const debateSeconds = opts.debate ? 30 : 0;
     host.send({ t: 'settings', mode, rolesFalsos: Math.random() < 0.5, debateSeconds });
     await sleep(100);
@@ -137,6 +149,7 @@ async function playGame(opts = {}) {
         switch (v.screen) {
           case 'role':
             must(v.data.role === g.assignments.find(a => a.name === me).role, 'rol mostrado incorrecto');
+            must((v.data.avatar || null) === (opts.caraDe[me] || null), 'cara incorrecta en la carta');
             b.send({ t: 'ackRole' }); break;
           case 'night': {
             const d = v.data;

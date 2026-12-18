@@ -13,7 +13,7 @@ const RELOAD_P = parseFloat(process.argv[4] || '0.04');
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
   .replace(/<script[^>]*src=[^>]*><\/script>/g, '')
   .replace(/<link[^>]*>/g, '');
-const scripts = ['js/roles.js', 'js/textos.js', 'js/engine.js', 'js/game.js']
+const scripts = ['js/avatares.js', 'js/roles.js', 'js/textos.js', 'js/engine.js', 'js/ui.js', 'js/game.js']
   .map(f => fs.readFileSync(path.join(dir, f), 'utf8'));
 
 // Reloj falso: los timers avanzan solo cuando el simulador lo pide
@@ -72,6 +72,7 @@ function syncStorage() {
   }
 }
 const S = () => JSON.parse(JSON.stringify(win.eval('state')));
+const PD = () => JSON.parse(JSON.stringify(win.eval('playerData')));
 const activeScreen = () => [...doc.querySelectorAll('.screen')].filter(s => s.style.display === 'block').map(s => s.id);
 const shown = el => el && el.style.display !== 'none';
 function click(el) { el.click(); win.__advance(400); }
@@ -84,6 +85,7 @@ const must = (cond, msg) => { if (!cond) throw new Fail(msg); };
 // ── invariantes sobre el estado ──
 function checkInvariants(s) {
   if (!s.mode || s.phase === 'setup') return;
+  Object.entries(s.avatars || {}).forEach(([n, a]) => must(s.players.includes(n) && typeof a === 'string', 'avatar inválido'));
   const players = s.players;
   must(new Set([...s.alive, ...s.dead]).size === players.length && s.alive.length + s.dead.length === players.length,
     'alive/dead no particionan a los jugadores');
@@ -158,6 +160,17 @@ function playGame(rematch) {
     while (doc.querySelectorAll('.player-row').length < n) click(doc.getElementById('addBtn'));
     must(doc.querySelectorAll('.player-row').length === n, 'no se pudieron agregar jugadores');
     names.forEach((nm, i) => setVal(doc.querySelectorAll('.player-row')[i].querySelector('input'), nm, 'input'));
+    // elegir caras al azar desde el modal (deben quedar sin repetir)
+    for (let i = 0; i < n; i++) {
+      if (Math.random() < 0.7) {
+        click(doc.querySelectorAll('.player-row')[i].querySelector('.avatar-pick'));
+        must(doc.getElementById('avatarModal').style.display === 'flex', 'no abre el selector de cara');
+        const libres = [...doc.querySelectorAll('#avatarGrid .avatar-opcion')].filter(b => !b.disabled);
+        if (libres.length) click(pick(libres)); else click(doc.querySelector('#avatarModal .btn-instrucciones'));
+      }
+    }
+    const usados = PD().map(p => p.avatar).filter(Boolean);
+    must(new Set(usados).size === usados.length, 'dos jugadores con la misma cara');
     must(!doc.getElementById('startBtn').disabled, 'COMENZAR deshabilitado con datos válidos: ' + doc.getElementById('warning').textContent);
   } else {
     must(activeScreen()[0] === 'screen-setup', 'nueva partida no vuelve al setup');
@@ -320,11 +333,11 @@ function playGame(rematch) {
             if (expectedDeaths(p, top[0]).length === 2) stats.vengador++;
           }
         }
-        if (id === 'screen-day-announce') { click(btn('.btn-primary')); break; }
+        if (id === 'screen-day-announce') { click(btn('.btn-secundario')); break; }
         if (id === 'screen-vote-result') { click(doc.getElementById('voteResultBtn')); break; }
         must(s.phase === 'gameover', 'pantalla gameover con fase ' + s.phase);
         must(doc.getElementById('gameoverTitle').textContent.trim(), 'gameover sin título');
-        must(!win.__xss && !doc.querySelector('.screen img'), 'XSS');
+        must(!win.__xss && !doc.querySelector('.screen img[src="x"], [onerror]'), 'XSS');
         stats.rounds += s.round;
         stats[s.result]++;
         return s;
@@ -368,7 +381,7 @@ function playGame(rematch) {
       case 'screen-mode': throw new Fail(`cayó al menú en fase ${s.phase}`);
       default: throw new Fail('pantalla inesperada ' + id);
     }
-    if (win.__xss || doc.querySelector('.screen img') ||
+    if (win.__xss || doc.querySelector('.screen img[src="x"], [onerror]') ||
         doc.querySelector('#announceContent b, #voteResultContent b, #debateAlivePlayers b'))
       throw new Fail('XSS: HTML de un nombre inyectado en la página');
   }

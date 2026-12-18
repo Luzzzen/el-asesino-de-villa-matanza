@@ -5,6 +5,7 @@
 //  Las reglas son las mismas del modo local (js/engine.js).
 // ═══════════════════════════════════════════════════════
 import { DurableObject } from 'cloudflare:workers';
+import '../../js/avatares.js';
 import '../../js/roles.js';
 import '../../js/textos.js';
 import '../../js/engine.js';
@@ -131,7 +132,7 @@ export class Sala extends DurableObject {
         if (this.room && this.room.players.length && Date.now() - this.room.updatedAt < SALA_VENCE_MS) {
           return err('ocupada', 'Ese código ya está en uso.');
         }
-        const host = { id: randomId(), token: crypto.randomUUID(), name };
+        const host = { id: randomId(), token: crypto.randomUUID(), name, avatar: null };
         this.room = {
           code: att.code, createdAt: Date.now(), updatedAt: Date.now(),
           hostId: host.id, players: [host],
@@ -149,7 +150,7 @@ export class Sala extends DurableObject {
         if (this.room.game) return err('empezada', 'La partida ya empezó.');
         if (this.room.players.length >= MAX_JUGADORES) return err('llena', 'La sala está llena.');
         if (this.room.players.some(p => p.name.toLowerCase() === name.toLowerCase())) return err('nombre', 'Ya hay alguien con ese nombre.');
-        const p = { id: randomId(), token: crypto.randomUUID(), name };
+        const p = { id: randomId(), token: crypto.randomUUID(), name, avatar: null };
         this.room.players.push(p);
         await this.save();
         this.attach(ws, att, p);
@@ -187,6 +188,14 @@ export class Sala extends DurableObject {
         this.removePlayer(msg.id, 'expulsado');
         break;
       }
+      case 'avatar': {
+        if (g) return err('enjuego', 'La cara se elige en la sala de espera.');
+        const id = msg.id === null ? null : String(msg.id || '');
+        if (id !== null && !isAvatarId(id)) return err('avatar', 'Esa cara no existe.');
+        if (id !== null && room.players.some(p => p.id !== me.id && p.avatar === id)) return err('avatar', 'Esa cara ya la eligió otra persona.');
+        me.avatar = id;
+        break;
+      }
       case 'takeHost': {
         if (this.onlineIds().has(room.hostId)) return err('host', 'El anfitrión sigue conectado.');
         room.hostId = me.id;
@@ -205,7 +214,7 @@ export class Sala extends DurableObject {
         const names = room.players.map(p => p.name);
         error = E.validateNames(room.settings.mode, names);
         if (error) return err('inicio', error);
-        room.game = E.newGame({ ...room.settings, names });
+        room.game = E.newGame({ ...room.settings, names, avatars: room.players.map(p => p.avatar || null) });
         room.rolesAck = [];
         break;
       }
@@ -361,7 +370,7 @@ export class Sala extends DurableObject {
       isHost: room.hostId === p.id,
       hostName: host ? host.name : '',
       hostOnline: online.has(room.hostId),
-      players: room.players.map(x => ({ id: x.id, name: x.name, online: online.has(x.id), alive: g ? g.alive.includes(x.name) : true })),
+      players: room.players.map(x => ({ id: x.id, name: x.name, avatar: x.avatar || null, online: online.has(x.id), alive: g ? g.alive.includes(x.name) : true })),
       settings: room.settings,
       serverNow: Date.now(),
       screen: 'lobby',
