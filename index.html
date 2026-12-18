@@ -18,7 +18,9 @@
     <h1 class="titulo">El Asesino<br>de Villa<br>Matanza</h1>
     <p class="subtitulo">Uno de ustedes no es inocente</p>
     <div class="bloodline"></div>
-    <p class="label">Modo de juego</p>
+    <p class="modeNotice warning" id="modeNotice" style="font-size:12px;color:#8b0000;text-align:center"></p>
+    <button class="btn-primary" id="salaVolverBtn" type="button" style="display:none;margin-bottom:1.5rem" onclick="salaVolver()"></button>
+    <p class="label">Un solo teléfono</p>
     <div class="mode-grid">
       <button class="mode-btn" onclick="selectMode('solo')">
         <span class="mode-name">Asesino Solo</span>
@@ -27,6 +29,17 @@
       <button class="mode-btn" onclick="selectMode('complice')">
         <span class="mode-name">Asesino + Cómplice</span>
         <span class="mode-players">7 a 12 jugadores</span>
+      </button>
+    </div>
+    <p class="label" style="margin-top:1.5rem">Varios teléfonos</p>
+    <div class="mode-grid">
+      <button class="mode-btn" onclick="salaCrear()">
+        <span class="mode-name">Crear sala</span>
+        <span class="mode-players">Cada uno en su teléfono</span>
+      </button>
+      <button class="mode-btn" onclick="salaUnirse()">
+        <span class="mode-name">Unirse a una sala</span>
+        <span class="mode-players">Con código o QR</span>
       </button>
     </div>
     <a href="instrucciones.html" class="btn-instrucciones" style="margin-top:1.5rem">INSTRUCCIONES</a>
@@ -58,6 +71,16 @@
           <input type="checkbox" id="toggleRolesFalsos" onchange="toggleRolesFalsos()">
           <span class="slider"></span>
         </label>
+      </div>
+
+      <div class="toggle-row">
+        <span class="toggle-label">TIEMPO DE DEBATE</span>
+        <select class="vm-select" id="debateSelect" style="width:auto" onchange="setDebateSeconds(this.value)">
+          <option value="0">Sin límite</option>
+          <option value="30">30 seg</option>
+          <option value="60">60 seg</option>
+          <option value="90">90 seg</option>
+        </select>
       </div>
 
       <button class="btn-primary" id="startBtn" onclick="goToRoles()" disabled>COMENZAR</button>
@@ -147,6 +170,7 @@
       <h2 class="nombre-jugador" style="font-size:32px; margin-bottom:0.5rem">Discutan entre ustedes</h2>
       <div class="bloodline"></div>
       <p class="instruccion">Cuando estén listos,<br>inicien la votación.</p>
+      <p class="timer-text" id="debateTimer" style="font-size:32px"></p>
       <div id="debateAlivePlayers" class="alive-list"></div>
       <button class="btn-primary" onclick="startVoting()">INICIAR VOTACIÓN</button>
     </div>
@@ -202,14 +226,44 @@
     </div>
   </div>
 
+<!-- SALA: crear / unirse -->
+<div id="screen-sala-entrar" class="screen">
+  <div class="container">
+    <h1 class="titulo" id="salaEntryTitle">SALA</h1>
+    <div class="bloodline"></div>
+    <div id="salaCodeRow">
+      <p class="label">Código de la sala</p>
+      <input class="vm-input" id="salaCodeInput" type="text" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="Ej: K7Q2" style="text-transform:uppercase;letter-spacing:0.2em" />
+    </div>
+    <p class="label" style="margin-top:1rem">Tu nombre</p>
+    <input class="vm-input" id="salaNameInput" type="text" maxlength="20" placeholder="Nombre..." />
+    <button class="btn-primary" id="salaEntryBtn" type="button" style="margin-top:1.5rem" onclick="submitEntry()">ENTRAR</button>
+    <p class="warning" id="salaEntryError" style="font-size:12px;color:#8b0000;text-align:center;margin-top:10px"></p>
+    <button class="btn-agregar" type="button" style="margin-top:1rem" onclick="salaSalirAlMenu()">Volver</button>
+  </div>
+</div>
+
+<!-- SALA: partida en curso (la arma js/sala.js) -->
+<div id="screen-online" class="screen">
+  <div class="container">
+    <p id="salaConnecting" class="rol-desc" style="display:none;text-align:center;color:#8b0000">Reconectando…</p>
+    <div id="onlineRoot"></div>
+    <p id="salaToast" class="rol-desc" style="display:none;text-align:center;color:#8b0000;margin-top:1rem"></p>
+  </div>
+</div>
+
 <div id="screen-transition" class="screen">
   <div class="container" style="text-align:center;">
     <h1 id="transitionText" class="titulo"></h1>
   </div>
 </div>
   
-  <script src="js/roles.js?v=1.1.0"></script>
-  <script src="js/textos.js?v=1.1.0"></script>
-  <script src="js/game.js?v=1.1.0"></script>
+  <script src="js/config.js?v=1.2.0"></script>
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/roles.js?v=1.2.0"></script>
+  <script src="js/textos.js?v=1.2.0"></script>
+  <script src="js/engine.js?v=1.2.0"></script>
+  <script src="js/game.js?v=1.2.0"></script>
+  <script src="js/sala.js?v=1.2.0"></script>
 </body>
 </html>

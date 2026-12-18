@@ -13,13 +13,14 @@ const RELOAD_P = parseFloat(process.argv[4] || '0.04');
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
   .replace(/<script[^>]*src=[^>]*><\/script>/g, '')
   .replace(/<link[^>]*>/g, '');
-const scripts = ['js/roles.js', 'js/textos.js', 'js/game.js']
+const scripts = ['js/roles.js', 'js/textos.js', 'js/engine.js', 'js/game.js']
   .map(f => fs.readFileSync(path.join(dir, f), 'utf8'));
 
 // Reloj falso: los timers avanzan solo cuando el simulador lo pide
 const TIMERS = `
 (function(){
   let now = 0, id = 0; const q = new Map();
+  const base = window.__clockBase || Date.now(); Date.now = () => base + now;
   window.setTimeout = (fn, ms=0) => { const i=++id; q.set(i,{fn,at:now+ms,every:0}); return i; };
   window.setInterval = (fn, ms) => { const i=++id; q.set(i,{fn,at:now+ms,every:ms}); return i; };
   window.clearTimeout = window.clearInterval = i => q.delete(i);
@@ -55,13 +56,16 @@ function boot() {
   dom = new JSDOM(html, { runScripts: 'dangerously', url: 'http://localhost/', virtualConsole: vc });
   win = dom.window; doc = win.document;
   for (const [k, v] of Object.entries(storage)) win.localStorage.setItem(k, v);
+  win.__clockBase = clockBase;
   win.eval(TIMERS);
   win.addEventListener('error', e => errors.push('error: ' + (e.error && e.error.stack || e.message)));
   for (const code of scripts) { const sc = doc.createElement('script'); sc.textContent = code; doc.body.appendChild(sc); }
   doc.dispatchEvent(new win.Event('DOMContentLoaded'));
   win.__advance(400);
 }
+let clockBase = 0;
 function syncStorage() {
+  clockBase = win.Date.now();
   storage = {};
   for (let i = 0; i < win.localStorage.length; i++) {
     const k = win.localStorage.key(i); storage[k] = win.localStorage.getItem(k);
@@ -143,11 +147,13 @@ function playGame(rematch) {
   if (!rematch) {
     storage = {};
     win = null;
+    clockBase = 0;
     boot();
     must(activeScreen()[0] === 'screen-mode', 'no arranca en el menú');
     click([...doc.querySelectorAll('.mode-btn')][mode === 'solo' ? 0 : 1]);
     must(activeScreen()[0] === 'screen-setup', 'no pasa al setup');
     if (Math.random() < 0.5) { const t = doc.getElementById('toggleRolesFalsos'); t.checked = true; t.dispatchEvent(new win.Event('change')); }
+    setVal(doc.getElementById('debateSelect'), pick(['0', '30', '60', '90']), 'change');
     const names = [...NAMES].sort(() => Math.random() - 0.5).slice(0, n);
     while (doc.querySelectorAll('.player-row').length < n) click(doc.getElementById('addBtn'));
     must(doc.querySelectorAll('.player-row').length === n, 'no se pudieron agregar jugadores');
@@ -292,14 +298,15 @@ function playGame(rematch) {
         }
         if (voteSnap && id !== 'screen-day-announce') {
           const p = voteSnap; voteSnap = null;
-          const counts = Object.values(s.votes);
+          const tallyNow = win.eval('VMEngine.tally(state)');
+          const counts = Object.values(tallyNow);
           const total = counts.reduce((x, y) => x + y, 0);
           const votantes = p.voteOrder.filter(v => v !== p.cobardeBlocked).length + (p.mediumPlayer ? 1 : 0);
           must(total === votantes, `votos ${total} != votantes ${votantes}`);
           if (p.mediumPlayer) stats.mediumVotos++;
-          Object.keys(s.votes).forEach(k => must(p.voteCandidates.includes(k), 'voto a un no-candidato'));
+          Object.values(s.ballots).forEach(k => must(p.voteCandidates.includes(k), 'voto a un no-candidato'));
           const max = Math.max(...counts);
-          const top = Object.keys(s.votes).filter(k => s.votes[k] === max);
+          const top = Object.keys(tallyNow).filter(k => tallyNow[k] === max);
           const died = p.alive.filter(x => !s.alive.includes(x));
           if (top.length > 1) {
             must(died.length === 0, 'empate pero murió alguien');
@@ -323,7 +330,13 @@ function playGame(rematch) {
         return s;
       }
 
-      case 'screen-debate': click(btn('.btn-primary')); break;
+      case 'screen-debate':
+        if (s.debateEndsAt && Math.random() < 0.5) {
+          win.__advance(s.debateSeconds * 1000 + 500);
+          must(activeScreen()[0] === 'screen-vote-pass', 'el debate no pasó a votación al terminar el tiempo');
+          stats.debateAuto = (stats.debateAuto || 0) + 1;
+        } else click(btn('.btn-primary'));
+        break;
       case 'screen-vote-pass': click(btn('.btn-primary')); break;
 
       case 'screen-vote-action': {

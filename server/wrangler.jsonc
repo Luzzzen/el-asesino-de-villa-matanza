@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "villa-matanza-salas",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-07",
+  "durable_objects": {
+    "bindings": [
+      { "name": "SALAS", "class_name": "Sala" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Sala"] }
+  ],
+  "vars": {
+    "DEBUG": "0"
+  }
+}

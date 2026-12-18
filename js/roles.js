@@ -43,3 +43,7 @@ const ROLES = {
 
 // Roles que un villano puede fingir (se filtran según la ronda y el modo)
 const ROLES_FALSOS = ['testigo', 'cobarde', 'sacrificio', 'medium', 'vengador', 'extra'];
+
+// Visibles también cuando el archivo se usa como módulo (servidor de salas)
+globalThis.ROLES = ROLES;
+globalThis.ROLES_FALSOS = ROLES_FALSOS;

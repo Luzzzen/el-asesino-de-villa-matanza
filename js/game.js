@@ -1,66 +1,19 @@
-// ── CONFIG ────────────────────────────────────────────
-const LIMITES = {
-  solo:     { min: 5, max: 6 },
-  complice: { min: 7, max: 12 },
-};
+// ═══════════════════════════════════════════════════════
+//  MODO "UN SOLO TELÉFONO"
+//  Pantallas y paso del teléfono. Las reglas están en engine.js.
+// ═══════════════════════════════════════════════════════
+
+const E = VMEngine;
 const NIGHT_SECONDS = 10;      // espera en cada acción nocturna
 const COBARDE_SECONDS = 5;     // espera del Cobarde en la votación
 const TRANSITION_MS = 1500;
 const STORAGE_STATE = 'vm_state';
 const STORAGE_PLAYERS = 'vm_playerData';
 
-// Probabilidad de que aparezca cada rol especial en una ronda
-const PROB_ROLES = { testigo: 0.6, cobarde: 0.5, sacrificio: 0.5, medium: 0.4, vengador: 0.35 };
-
-// ── ESTADO INICIAL ────────────────────────────────────
-// Fases: setup → roles → night → day → debate → vote → (tie → vote) → voteResult → night | gameover
-const initialState = {
-  mode: null,
-  rolesFalsos: false,
-  players: [],
-  alive: [],
-  dead: [],
-  assignments: [],
-  round: 0,
-  phase: 'setup',
-  currentRoleIndex: 0,
-  fixedVillains: [],
-  // roles activos en la ronda
-  cobardeActive: null,
-  testigoActive: null,
-  sacrificioActive: null,
-  mediumActive: null,
-  vengadorActive: null,
-  // noche
-  nightOrder: [],
-  nightIndex: 0,
-  nightVictim: null,
-  nightProtected: null,
-  secuazSuggestion: null,
-  secuazReveal: null,     // { name, role } visto esta noche
-  secuazVistos: [],       // jugadores ya mostrados al Secuaz en la partida
-  testigoTarget: null,
-  mediumInvoca: null,
-  cobardeBlocked: null,
-  // votación
-  voteRound: 1,           // 1 = votación normal, 2 = desempate
-  voteCandidates: [],
-  voteOrder: [],
-  voteIndex: 0,
-  votes: {},
-  mediumPlayer: null,
-  // resultados
-  lastNight: null,        // { deaths: [{name, cause, text}] }
-  lastVote: null,         // { deaths, tie, tied }
-  result: null,           // 'survivors' | 'villains'
-};
-
-const freshState = () => JSON.parse(JSON.stringify(initialState));
-const blankPlayer = () => ({ name: '' });
-
-let state = freshState();
+let state = E.emptyState();
 let playerData = [];
 let timerInterval = null;
+let debateInterval = null;
 let nightTimerDone = false;
 
 // ── UTILIDADES ────────────────────────────────────────
@@ -69,25 +22,8 @@ function escapeHtml(str) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }
-
-// Fisher–Yates: mezcla uniforme
-function shuffle(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-const pickRandom = arr => arr[Math.floor(Math.random() * arr.length)];
-
-const isVillainRole = role => role === 'asesino' || role === 'secuaz';
-const limites = () => LIMITES[state.mode] || LIMITES.solo;
-const assignmentOf = name => state.assignments.find(a => a.name === name);
-const asesinoName = () => state.fixedVillains[0];
-const secuazName = () => state.fixedVillains[1] || null;
-const secuazVivo = () => !!secuazName() && state.alive.includes(secuazName());
-const isVillain = name => state.fixedVillains.includes(name);
+const blankPlayer = () => ({ name: '' });
+const limites = () => E.LIMITES[state.mode] || E.LIMITES.solo;
 
 // ── PANTALLAS ─────────────────────────────────────────
 function showScreen(id) {
@@ -114,11 +50,39 @@ function showTransition(text, callback) {
   setTimeout(callback, TRANSITION_MS);
 }
 
+// Lista de botones para elegir jugador. onSelect null = solo muestra
+function renderPicker(listEl, options, selected, onSelect) {
+  listEl.innerHTML = '';
+  options.forEach(name => {
+    const btn = document.createElement('button');
+    btn.className = 'picker-btn' + (name === selected ? ' selected' : '');
+    btn.type = 'button';
+    btn.textContent = name;
+    btn.disabled = !onSelect;
+    if (onSelect) btn.onclick = () => onSelect(name, btn);
+    listEl.appendChild(btn);
+  });
+}
+
+// Bloque de muertes (texto + nombre + rol), todo escapado
+function deathsHtml(deaths) {
+  return deaths.map(d => `
+    <div class="death-block" style="margin-bottom:1.5rem">
+      <p class="rol-desc" style="margin-bottom:0.5rem">${escapeHtml(d.text)}</p>
+      <h2 class="rol-nombre" style="margin-bottom:0.25rem">${escapeHtml(d.name.toUpperCase())}</h2>
+      <p class="rol-desc">${escapeHtml(d.rol)}</p>
+    </div>`).join('');
+}
+
+function noDeathsHtml() {
+  return `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">${escapeHtml(t('nadieMurioTitulo'))}</h2><p class="rol-desc">${escapeHtml(t('nadieMurioDesc'))}</p>`;
+}
+
 // ── MODO DE JUEGO ─────────────────────────────────────
 function selectMode(mode) {
-  state = freshState();
-  state.mode = mode;
-  state.phase = 'setup';
+  const keep = { rolesFalsos: state.rolesFalsos, debateSeconds: state.debateSeconds };
+  state = E.emptyState();
+  Object.assign(state, keep, { mode, phase: 'setup' });
   if (!playerData.length) playerData = [blankPlayer()];
   saveState();
   renderPlayers();
@@ -152,6 +116,8 @@ function renderPlayers() {
 
   const toggle = document.getElementById('toggleRolesFalsos');
   if (toggle) toggle.checked = !!state.rolesFalsos;
+  const debate = document.getElementById('debateSelect');
+  if (debate) debate.value = String(state.debateSeconds || 0);
   updateCounter();
 }
 
@@ -162,18 +128,7 @@ function updatePlayerName(index, value) {
   saveState();
 }
 
-const isPlayerComplete = p => !!(p.name && p.name.trim() !== '');
-
-function hasDuplicates() {
-  const names = playerData.map(p => (p.name || '').trim().toLowerCase()).filter(Boolean);
-  return new Set(names).size !== names.length;
-}
-
-function setupIsValid() {
-  const { min, max } = limites();
-  return playerData.length >= min && playerData.length <= max &&
-         playerData.every(isPlayerComplete) && !hasDuplicates();
-}
+const setupError = () => E.validateNames(state.mode, playerData.map(p => p.name || ''));
 
 function updateCounter() {
   const { min, max } = limites();
@@ -182,24 +137,22 @@ function updateCounter() {
   const startBtn = document.getElementById('startBtn');
   const rangeEl = document.getElementById('playerRangeText');
   const warnEl = document.getElementById('warning');
+  const err = setupError();
 
-  if (countEl) countEl.textContent = playerData.filter(isPlayerComplete).length;
+  if (countEl) countEl.textContent = playerData.filter(p => p.name && p.name.trim()).length;
   if (addBtn) addBtn.style.display = playerData.length >= max ? 'none' : 'block';
-  if (startBtn) startBtn.disabled = !setupIsValid();
+  if (startBtn) startBtn.disabled = !!err;
   if (rangeEl) rangeEl.textContent = `Mín. ${min} — Máx. ${max}`;
-
-  if (warnEl) {
-    let warn = '';
-    if (!playerData.every(isPlayerComplete)) warn = 'Completá el nombre de cada jugador.';
-    else if (hasDuplicates()) warn = 'Hay nombres repetidos.';
-    else if (playerData.length < min) warn = `Necesitás al menos ${min} jugadores.`;
-    else if (playerData.length > max) warn = `Este modo admite hasta ${max} jugadores.`;
-    warnEl.textContent = warn;
-  }
+  if (warnEl) warnEl.textContent = err || '';
 }
 
 function toggleRolesFalsos() {
   state.rolesFalsos = document.getElementById('toggleRolesFalsos').checked;
+  saveState();
+}
+
+function setDebateSeconds(value) {
+  state.debateSeconds = Number(value) || 0;
   saveState();
 }
 
@@ -219,70 +172,16 @@ function removePlayer(i) {
   }
 }
 
-// ── ASIGNACIÓN DE ROLES ───────────────────────────────
-// Roles especiales que pueden existir en la ronda actual
-function rolesDisponibles(conSecuazVivo) {
-  const r = ['testigo', 'cobarde', 'sacrificio'];
-  if (state.round > 1) r.push('medium');
-  if (state.mode === 'complice' && conSecuazVivo) r.push('vengador');
-  return r;
-}
-
-function getRolFalso(rolReal, conSecuazVivo) {
-  const opciones = ROLES_FALSOS.filter(r =>
-    r !== rolReal && (r === 'extra' || rolesDisponibles(conSecuazVivo).includes(r)));
-  return pickRandom(opciones);
-}
-
-function assignRoles(alivePlayers) {
-  // Los villanos se eligen una sola vez y se mantienen toda la partida
-  if (!state.fixedVillains || state.fixedVillains.length === 0) {
-    const s = shuffle(alivePlayers);
-    state.fixedVillains = state.mode === 'solo' ? [s[0]] : [s[0], s[1]];
-  }
-  const [asesino, secuaz] = state.fixedVillains;
-  const hayAsesino = alivePlayers.includes(asesino);
-  const haySecuaz = !!secuaz && alivePlayers.includes(secuaz);
-  const result = [];
-
-  if (hayAsesino) {
-    result.push({ name: asesino, role: 'asesino', rolFalso: getRolFalso('asesino', haySecuaz), complice: haySecuaz ? secuaz : null });
-  }
-  if (haySecuaz) {
-    result.push({ name: secuaz, role: 'secuaz', rolFalso: getRolFalso('secuaz', haySecuaz), complice: hayAsesino ? asesino : null });
-  }
-
-  const inocentes = alivePlayers.filter(p => !state.fixedVillains.includes(p));
-  let pool = shuffle(rolesDisponibles(haySecuaz).filter(r => Math.random() < PROB_ROLES[r]))
-    .slice(0, inocentes.length);
-  while (pool.length < inocentes.length) pool.push('extra');
-  pool = shuffle(pool);
-
-  inocentes.forEach((name, i) => result.push({ name, role: pool[i] }));
-  return shuffle(result);
-}
-
-function trackActiveRoles() {
-  ['cobarde', 'testigo', 'sacrificio', 'medium', 'vengador'].forEach(r => { state[r + 'Active'] = null; });
-  state.assignments.forEach(a => {
-    if (state.hasOwnProperty(a.role + 'Active')) state[a.role + 'Active'] = a.name;
-  });
-}
-
+// ── ROLES ─────────────────────────────────────────────
 function goToRoles() {
-  if (!setupIsValid()) { updateCounter(); return; }
-  const names = playerData.map(p => p.name.trim());
-  const { mode, rolesFalsos } = state;
-  state = freshState();
-  state.mode = mode;
-  state.rolesFalsos = rolesFalsos;
-  state.players = names;
-  state.alive = [...names];
-  state.round = 1;
-  state.assignments = assignRoles(names);
-  state.phase = 'roles';
+  if (setupError()) { updateCounter(); return; }
+  state = E.newGame({
+    mode: state.mode,
+    rolesFalsos: state.rolesFalsos,
+    debateSeconds: state.debateSeconds,
+    names: playerData.map(p => p.name),
+  });
   state.currentRoleIndex = 0;
-  trackActiveRoles();
   saveState();
   showNextRoleScreen();
 }
@@ -297,13 +196,13 @@ function showNextRoleScreen() {
 function revealRole() {
   const current = state.assignments[state.currentRoleIndex];
   if (!current) return;
-  const rol = ROLES[current.role];
-  document.getElementById('revealRoleName').textContent = rol.nombre.toUpperCase();
-  document.getElementById('revealRoleDesc').textContent = rol.desc;
+  const card = E.roleCard(state, current.name);
+  document.getElementById('revealRoleName').textContent = card.nombre.toUpperCase();
+  document.getElementById('revealRoleDesc').textContent = card.desc;
   const ve = document.getElementById('villainExtra');
-  if (rol.villano && current.complice) {
+  if (card.complice) {
     ve.style.display = 'block';
-    document.getElementById('compliceNombre').textContent = current.complice.toUpperCase();
+    document.getElementById('compliceNombre').textContent = card.complice.toUpperCase();
   } else {
     ve.style.display = 'none';
   }
@@ -320,15 +219,7 @@ function nextRolePlayer() {
 
 // ── NOCHE ─────────────────────────────────────────────
 function startNight() {
-  state.phase = 'night';
-  state.nightOrder = shuffle(state.alive);
-  state.nightIndex = 0;
-  state.nightVictim = null;
-  state.nightProtected = null;
-  state.secuazSuggestion = null;
-  state.secuazReveal = null;
-  state.testigoTarget = null;
-  state.mediumInvoca = null;
+  E.startNight(state);
   saveState();
   showTransition('NOCHE', showNightPass);
 }
@@ -336,137 +227,50 @@ function startNight() {
 function showNightPass() {
   clearTimer();
   if (state.nightIndex >= state.nightOrder.length) { resolveNight(); return; }
-  const name = state.nightOrder[state.nightIndex];
-  document.getElementById('nightPlayerName').textContent = name.toUpperCase();
+  document.getElementById('nightPlayerName').textContent = state.nightOrder[state.nightIndex].toUpperCase();
   document.getElementById('nightRoundNum').textContent = state.round;
   showScreen('screen-night-pass');
 }
 
-function currentNightRole() {
-  const name = state.nightOrder[state.nightIndex];
-  const a = assignmentOf(name);
-  return { name, assignment: a, role: a ? a.role : 'extra' };
-}
+const currentNightPlayer = () => state.nightOrder[state.nightIndex];
 
-// El Secuaz ve el rol de un jugador al azar (ni él ni el Asesino), sin repetir jugadores
-function getSecuazReveal(secuaz) {
-  if (state.secuazReveal) return state.secuazReveal;
-  const elegibles = state.assignments.filter(a => a.name !== secuaz && a.role !== 'asesino');
-  if (!elegibles.length) return null;
-  let pool = elegibles.filter(a => !state.secuazVistos.includes(a.name));
-  if (!pool.length) {           // ya vio a todos: se reinicia la lista
-    state.secuazVistos = [];
-    pool = elegibles;
+function renderNightAction() {
+  const name = currentNightPlayer();
+  const v = E.nightView(state, name);
+  document.getElementById('nightActionLabel').textContent = `Tu rol: ${v.roleName}`;
+  document.getElementById('nightActionTitle').textContent = v.title;
+  document.getElementById('nightActionDesc').textContent = v.desc;
+
+  const rf = document.getElementById('nightRolFalso');
+  rf.style.display = v.rolFalso ? 'block' : 'none';
+  rf.textContent = v.rolFalso;
+
+  const res = document.getElementById('nightResult');
+  res.style.display = v.result ? 'block' : 'none';
+  res.textContent = v.result;
+
+  const wrap = document.getElementById('nightPlayerPicker');
+  const list = document.getElementById('nightPickerList');
+  if (v.picker) {
+    wrap.style.display = 'block';
+    renderPicker(list, v.picker.options, v.picker.selected, v.picker.locked ? null : chosen => {
+      if (E.nightAct(state, name, chosen)) return;
+      saveState();
+      renderNightAction();
+      updateNightContinue();
+    });
+  } else {
+    wrap.style.display = 'none';
+    list.innerHTML = '';
   }
-  const visto = pickRandom(pool);
-  state.secuazVistos.push(visto.name);
-  state.secuazReveal = { name: visto.name, role: visto.role };
-  return state.secuazReveal;
-}
-
-function testigoResultado(target) {
-  return isVillain(target)
-    ? `Viste a ${target} salir de noche.\nEs un villano.`
-    : `${target} no salió de su casa.\nNo es un villano.`;
 }
 
 function revealNightAction() {
-  const { name, assignment, role } = currentNightRole();
   nightTimerDone = false;
-
-  document.getElementById('nightPlayerPicker').style.display = 'none';
-  document.getElementById('nightPickerList').innerHTML = '';
   document.getElementById('nightContinueBtn').style.display = 'none';
-  setNightResult('');
   setNightHint('');
-
-  let title = '';
-  let desc = '';
-
-  if (role === 'asesino') {
-    title = 'ELEGÍ TU VÍCTIMA';
-    if (assignment.complice) {
-      desc = state.secuazSuggestion
-        ? `El Secuaz sugiere: ${state.secuazSuggestion}`
-        : 'El Secuaz todavía no dejó sugerencia.';
-    } else {
-      desc = 'Elegí a quién eliminar esta noche.';
-    }
-    showNightPicker(state.alive.filter(p => p !== name && p !== assignment.complice), state.nightVictim, chosen => {
-      state.nightVictim = chosen;
-      saveState();
-      updateNightContinue();
-    });
-  } else if (role === 'secuaz') {
-    const visto = getSecuazReveal(name);
-    const vistoTxt = visto ? `Esta noche descubriste que ${visto.name} es ${ROLES[visto.role].nombre}.` : '';
-    if (state.nightVictim) {
-      title = 'EL ASESINO YA ACTUÓ';
-      desc = `${vistoTxt}\n\nEl Asesino eligió a: ${state.nightVictim}`;
-    } else {
-      title = 'TU INFORMACIÓN';
-      desc = `${vistoTxt}\n\nSi querés, dejale una sugerencia al Asesino:`;
-      showNightPicker(state.alive.filter(p => p !== name && p !== assignment.complice), state.secuazSuggestion, chosen => {
-        state.secuazSuggestion = chosen;
-        saveState();
-      });
-    }
-  } else if (role === 'testigo') {
-    title = 'ELEGÍ A QUIÉN ESPIAR';
-    desc = 'Vas a descubrir si esa persona es un villano. Solo podés espiar a una.';
-    const opciones = state.alive.filter(p => p !== name);
-    if (state.testigoTarget) {
-      showNightPicker(opciones, state.testigoTarget, null);
-      setNightResult(testigoResultado(state.testigoTarget));
-    } else {
-      showNightPicker(opciones, null, chosen => {
-        state.testigoTarget = chosen;
-        saveState();
-        lockNightPicker();
-        setNightResult(testigoResultado(chosen));
-      });
-    }
-  } else if (role === 'cobarde') {
-    title = 'HUISTE';
-    desc = 'Esta noche estás a salvo: si el Asesino te elige, nadie muere. Pero mañana no podés votar.';
-  } else if (role === 'sacrificio') {
-    title = 'ELEGÍ A QUIÉN PROTEGER';
-    desc = 'Si el Asesino elige a esa persona esta noche, morís vos en su lugar.';
-    showNightPicker(state.alive.filter(p => p !== name), state.nightProtected, chosen => {
-      state.nightProtected = chosen;
-      saveState();
-    });
-  } else if (role === 'medium') {
-    title = 'EL MÉDIUM';
-    if (state.dead.length === 0) {
-      desc = 'Todavía no hay muertos. Tu poder no tiene efecto esta noche.';
-    } else {
-      desc = 'Elegí a qué muerto invocar. Mañana, al final de la votación, va a votar.';
-      showNightPicker(state.dead, state.mediumInvoca, chosen => {
-        state.mediumInvoca = chosen;
-        saveState();
-      });
-    }
-  } else if (role === 'vengador') {
-    title = 'EL VENGADOR';
-    desc = 'Si morís esta ronda, de noche o por votación, te llevás al Secuaz con vos.';
-  } else {
-    title = 'DESCANSÁS';
-    desc = 'Esta noche no tenés acción. Villa Matanza duerme.';
-  }
-
-  const rolFalsoEl = document.getElementById('nightRolFalso');
-  if (state.rolesFalsos && isVillainRole(role) && assignment.rolFalso) {
-    rolFalsoEl.style.display = 'block';
-    rolFalsoEl.textContent = `Si te preguntan tu rol, decí: ${ROLES[assignment.rolFalso].nombre}`;
-  } else {
-    rolFalsoEl.style.display = 'none';
-  }
-
-  document.getElementById('nightActionLabel').textContent = `Tu rol: ${ROLES[role].nombre}`;
-  document.getElementById('nightActionTitle').textContent = title;
-  document.getElementById('nightActionDesc').textContent = desc;
-  saveState();
+  renderNightAction();
+  saveState(); // la vista puede fijar el rol que ve el Secuaz
   showScreen('screen-night-action');
   // Todos esperan lo mismo, así el tiempo no delata a nadie
   startTimer('timerWrap', NIGHT_SECONDS, () => { nightTimerDone = true; updateNightContinue(); });
@@ -477,57 +281,17 @@ function setNightHint(text) {
   if (el) el.textContent = text;
 }
 
-function setNightResult(text) {
-  const el = document.getElementById('nightResult');
-  if (!el) return;
-  el.textContent = text;
-  el.style.display = text ? 'block' : 'none';
-}
-
 function updateNightContinue() {
   if (!nightTimerDone) return;
-  const { role } = currentNightRole();
   const btn = document.getElementById('nightContinueBtn');
-  if (role === 'asesino' && !state.nightVictim) {
-    btn.style.display = 'none';
-    setNightHint('Tenés que elegir una víctima para continuar.');
-  } else {
-    btn.style.display = 'block';
-    setNightHint('');
-  }
-}
-
-// onSelect null = lista bloqueada (solo muestra la selección)
-function showNightPicker(options, selected, onSelect) {
-  const wrap = document.getElementById('nightPlayerPicker');
-  const list = document.getElementById('nightPickerList');
-  wrap.style.display = 'block';
-  list.innerHTML = '';
-  options.forEach(name => {
-    const btn = document.createElement('button');
-    btn.className = 'picker-btn' + (name === selected ? ' selected' : '');
-    btn.type = 'button';
-    btn.textContent = name;
-    btn.disabled = !onSelect;
-    if (onSelect) {
-      btn.onclick = () => {
-        list.querySelectorAll('.picker-btn').forEach(b => b.classList.remove('selected'));
-        btn.classList.add('selected');
-        onSelect(name);
-      };
-    }
-    list.appendChild(btn);
-  });
-}
-
-function lockNightPicker() {
-  document.querySelectorAll('#nightPickerList .picker-btn').forEach(b => { b.disabled = true; b.onclick = null; });
+  const falta = E.roleOf(state, currentNightPlayer()) === 'asesino' && !state.nightVictim;
+  btn.style.display = falta ? 'none' : 'block';
+  setNightHint(falta ? t('asesinoSinElegir') : '');
 }
 
 function nextNightPlayer() {
   if (state.phase !== 'night') return;
-  const { role } = currentNightRole();
-  if (role === 'asesino' && !state.nightVictim) { updateNightContinue(); return; }
+  if (E.nightConfirm(state, currentNightPlayer())) { updateNightContinue(); return; }
   clearTimer();
   document.getElementById('nightContinueBtn').style.display = 'none';
   state.nightIndex++;
@@ -535,71 +299,23 @@ function nextNightPlayer() {
   showNightPass();
 }
 
-// Mata a un jugador y aplica el efecto del Vengador. Devuelve la lista de muertes.
-function killPlayer(name, cause) {
-  const deaths = [];
-  const die = (n, c) => {
-    if (!state.alive.includes(n)) return;
-    state.alive = state.alive.filter(p => p !== n);
-    state.dead.push(n);
-    deaths.push({ name: n, cause: c, text: pickRandom(TEXTOS_MUERTE[c]) });
-  };
-  die(name, cause);
-  if (name === state.vengadorActive && secuazVivo()) die(secuazName(), 'vengador');
-  return deaths;
-}
-
 function resolveNight() {
   if (state.phase !== 'night') return;
-  let victim = state.nightVictim;
-  let cause = 'asesino';
-
-  // 1. El Cobarde no puede morir: si lo eligieron, nadie muere
-  if (victim && victim === state.cobardeActive) victim = null;
-
-  // 2. El Sacrificio muere en lugar de su protegido
-  if (victim && state.sacrificioActive && state.nightProtected === victim &&
-      state.alive.includes(state.sacrificioActive) && victim !== state.sacrificioActive) {
-    victim = state.sacrificioActive;
-    cause = 'sacrificio';
-  }
-
-  const deaths = victim ? killPlayer(victim, cause) : [];
-  state.cobardeBlocked = state.cobardeActive;
-  state.lastNight = { deaths };
-  state.phase = 'day';
-  const ended = evaluateWin();
+  const ended = E.resolveNight(state);
   saveState();
   showTransition('AMANECE', () => ended ? renderGameOver() : renderDayAnnounce());
 }
 
 // ── DÍA ───────────────────────────────────────────────
-function deathsHtml(deaths) {
-  return deaths.map(d => `
-    <div class="death-block" style="margin-bottom:1.5rem">
-      <p class="rol-desc" style="margin-bottom:0.5rem">${escapeHtml(d.text)}</p>
-      <h2 class="rol-nombre" style="margin-bottom:0.25rem">${escapeHtml(d.name.toUpperCase())}</h2>
-      <p class="rol-desc">${escapeHtml(getRolPublico(d.name))}</p>
-    </div>`).join('');
-}
-
 function renderDayAnnounce() {
   const deaths = (state.lastNight && state.lastNight.deaths) || [];
-  const content = document.getElementById('announceContent');
-  content.innerHTML = deaths.length
-    ? deathsHtml(deaths)
-    : `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">Nadie murió esta noche</h2><p class="rol-desc">Villa Matanza amaneció en paz.</p>`;
+  document.getElementById('announceContent').innerHTML = deaths.length ? deathsHtml(deaths) : noDeathsHtml();
   showScreen('screen-day-announce');
 }
 
-function getRolPublico(name) {
-  const a = assignmentOf(name);
-  return a ? ROLES[a.role].nombre : '';
-}
-
 function startDebate() {
-  if (state.phase !== 'day' && state.phase !== 'debate') return;
-  state.phase = 'debate';
+  if (state.phase !== 'day') return;
+  E.startDebate(state);
   saveState();
   renderDebate();
 }
@@ -608,33 +324,34 @@ function renderDebate() {
   document.getElementById('debateRoundNum').textContent = state.round;
   document.getElementById('debateAlivePlayers').innerHTML =
     state.alive.map(p => `<span class="alive-chip">${escapeHtml(p)}</span>`).join('');
+  startDebateTimer();
   showScreen('screen-debate');
+}
+
+// Temporizador de debate: al llegar a cero arranca la votación sola
+function startDebateTimer() {
+  clearInterval(debateInterval);
+  const el = document.getElementById('debateTimer');
+  if (!state.debateEndsAt) { el.textContent = ''; return; }
+  const tick = () => {
+    const left = Math.max(0, Math.ceil((state.debateEndsAt - Date.now()) / 1000));
+    el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    if (left <= 0) { clearInterval(debateInterval); startVoting(); }
+  };
+  tick();
+  debateInterval = setInterval(tick, 250);
 }
 
 // ── VOTACIÓN ──────────────────────────────────────────
 function startVoting() {
   if (state.phase !== 'debate') return;
-  beginVoteRound(1, [...state.alive]);
-}
-
-function beginVoteRound(round, candidates) {
-  state.phase = 'vote';
-  state.voteRound = round;
-  state.voteCandidates = candidates;
-  state.votes = {};
-  candidates.forEach(p => { state.votes[p] = 0; });
-  // El voto invocado solo cuenta si el Médium sigue vivo
-  state.mediumPlayer = (state.mediumInvoca && state.mediumActive &&
-    state.alive.includes(state.mediumActive) && state.dead.includes(state.mediumInvoca))
-    ? state.mediumInvoca : null;
-  // El Cobarde recibe el teléfono igual, para no quedar expuesto
-  state.voteOrder = shuffle(state.alive);
-  state.voteIndex = 0;
+  clearInterval(debateInterval);
+  E.beginVoteRound(state, 1, state.alive);
   saveState();
   showVotePass();
 }
 
-// Turno actual: votante vivo (quizás bloqueado), voto invocado, o null si terminó
+// Turno actual: votante (quizás el Cobarde bloqueado), voto invocado, o null
 function currentVoter() {
   if (state.voteIndex < state.voteOrder.length) {
     const name = state.voteOrder[state.voteIndex];
@@ -651,13 +368,18 @@ function showVotePass() {
   const turn = currentVoter();
   if (!turn) { resolveVote(); return; }
   document.getElementById('votePlayerName').textContent = turn.name.toUpperCase();
-  document.getElementById('voteRoundNum').textContent =
-    state.round + (state.voteRound === 2 ? ' — Desempate' : '');
+  document.getElementById('voteRoundNum').textContent = state.round + (state.voteRound === 2 ? ' — Desempate' : '');
   const instr = document.querySelector('#screen-vote-pass .instruccion');
-  if (instr) instr.textContent = turn.medium
-    ? 'El Médium invocó tu voto.\nVotá en nombre de los muertos.'
-    : 'Votá en privado.\nNo muestres tu pantalla.';
+  if (instr) instr.textContent = turn.medium ? t('votoInvocadoInstr') : 'Votá en privado.\nNo muestres tu pantalla.';
   showScreen('screen-vote-pass');
+}
+
+function advanceVoter(indexAtRender) {
+  if (state.phase !== 'vote' || state.voteIndex !== indexAtRender) return false; // anti doble toque
+  state.voteIndex++;
+  saveState();
+  showVotePass();
+  return true;
 }
 
 function revealVote() {
@@ -674,68 +396,32 @@ function revealVote() {
   const indexAtRender = state.voteIndex;
 
   if (turn.blocked) {
-    label.textContent = 'Esta ronda no podés votar';
-    desc.textContent = 'Huiste anoche. Esperá unos segundos y pasá el teléfono.';
+    label.textContent = t('cobardeNoVota');
+    desc.textContent = t('cobardeNoVotaDesc');
     desc.style.display = 'block';
     showScreen('screen-vote-action');
     startTimer('voteTimerWrap', COBARDE_SECONDS, () => {
       timer.innerHTML = '';
       skip.style.display = 'block';
-      skip.onclick = () => {
-        if (state.phase !== 'vote' || state.voteIndex !== indexAtRender) return;
-        state.voteIndex++;
-        saveState();
-        showVotePass();
-      };
+      skip.onclick = () => advanceVoter(indexAtRender);
     });
     return;
   }
 
-  label.textContent = turn.medium ? `Voto de ${turn.name} (invocado)` : '¿A quién eliminás?';
-  if (state.voteRound === 2) {
-    desc.textContent = 'Desempate: solo se puede votar entre los empatados.';
-    desc.style.display = 'block';
-  } else {
-    desc.textContent = '';
-    desc.style.display = 'none';
-  }
-  state.voteCandidates.filter(p => p !== turn.name).forEach(name => {
-    const btn = document.createElement('button');
-    btn.className = 'picker-btn';
-    btn.type = 'button';
-    btn.textContent = name;
-    btn.onclick = () => {
-      if (state.phase !== 'vote' || state.voteIndex !== indexAtRender) return; // anti doble toque
-      state.votes[name] = (state.votes[name] || 0) + 1;
-      state.voteIndex++;
-      saveState();
-      showVotePass();
-    };
-    list.appendChild(btn);
+  label.textContent = turn.medium ? t('votoInvocadoLabel', { nombre: turn.name }) : t('votarPregunta');
+  desc.textContent = state.voteRound === 2 ? t('votarDesempate') : '';
+  desc.style.display = state.voteRound === 2 ? 'block' : 'none';
+  renderPicker(list, E.voteOptions(state, turn.name), null, target => {
+    if (state.voteIndex !== indexAtRender) return;
+    if (E.castVote(state, turn.name, target)) return;
+    advanceVoter(indexAtRender);
   });
   showScreen('screen-vote-action');
 }
 
 function resolveVote() {
   if (state.phase !== 'vote') return;
-  const max = Math.max(0, ...Object.values(state.votes));
-  const top = Object.keys(state.votes).filter(n => state.votes[n] === max && max > 0);
-
-  if (top.length > 1 && state.voteRound === 1) {
-    // Primer empate: se vota de nuevo solo entre los empatados
-    state.phase = 'tie';
-    state.lastVote = { deaths: [], tie: true, tied: top };
-    saveState();
-    renderVoteResult();
-    return;
-  }
-  if (top.length !== 1) {
-    state.lastVote = { deaths: [], tie: true, tied: top };
-  } else {
-    state.lastVote = { deaths: killPlayer(top[0], 'voto'), tie: false, tied: [] };
-  }
-  state.phase = 'voteResult';
-  evaluateWin();
+  E.resolveVote(state);
   saveState();
   renderVoteResult();
 }
@@ -744,13 +430,13 @@ function renderVoteResult() {
   const lv = state.lastVote || { deaths: [], tied: [] };
   const content = document.getElementById('voteResultContent');
   const btn = document.getElementById('voteResultBtn');
-  const empatados = lv.tied.map(escapeHtml).join(', ');
+  const titulo = txt => `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">${escapeHtml(txt)}</h2>`;
 
   if (state.phase === 'tie') {
-    content.innerHTML = `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">Empate</h2><p class="rol-desc">Empataron: ${empatados}.\nSe vota de nuevo, solo entre ellos.</p>`;
+    content.innerHTML = titulo(t('empateTitulo')) + `<p class="rol-desc">${escapeHtml(t('empateDesc', { nombres: lv.tied.join(', ') }))}</p>`;
     btn.textContent = 'DESEMPATE';
   } else if (!lv.deaths.length) {
-    content.innerHTML = `<h2 class="nombre-jugador" style="color:#e8e8e8;font-size:28px;margin-bottom:0.5rem">Empate otra vez</h2><p class="rol-desc">El pueblo no se puso de acuerdo. Nadie fue eliminado.</p>`;
+    content.innerHTML = titulo(t('empateDobleTitulo')) + `<p class="rol-desc">${escapeHtml(t('empateDobleDesc'))}</p>`;
     btn.textContent = 'SIGUIENTE RONDA';
   } else {
     content.innerHTML = deathsHtml(lv.deaths);
@@ -761,41 +447,27 @@ function renderVoteResult() {
 
 function afterVoteResult() {
   if (state.phase === 'gameover') { renderGameOver(); return; }
-  if (state.phase === 'tie') { beginVoteRound(2, state.lastVote.tied); return; }
+  if (state.phase === 'tie') {
+    E.beginVoteRound(state, 2, state.lastVote.tied);
+    saveState();
+    showVotePass();
+    return;
+  }
   if (state.phase !== 'voteResult') return;
-  state.round++;
-  state.assignments = assignRoles(state.alive);
-  state.cobardeBlocked = null;
-  trackActiveRoles();
-  startNight();
+  E.nextRound(state);
+  saveState();
+  showTransition('NOCHE', showNightPass);
 }
 
-// ── VICTORIA ──────────────────────────────────────────
-// El Secuaz no cuenta para la paridad: los villanos ganan cuando queda
-// un solo inocente vivo frente al Asesino.
-function evaluateWin() {
-  const asesino = asesinoName();
-  const inocentesVivos = state.alive.filter(p => !isVillain(p)).length;
-  let result = null;
-  if (!state.alive.includes(asesino)) result = 'survivors';
-  else if (inocentesVivos <= 1) result = 'villains';
-  if (result) { state.result = result; state.phase = 'gameover'; }
-  return !!result;
-}
-
+// ── FIN ───────────────────────────────────────────────
 function renderGameOver() {
-  const win = state.result === 'survivors';
-  const asesino = asesinoName();
-  const secuaz = secuazName();
+  const info = E.gameOverInfo(state);
   const title = document.getElementById('gameoverTitle');
-  title.textContent = win ? 'VILLA MATANZA SALVADA' : (secuaz ? 'GANARON LOS VILLANOS' : 'EL ASESINO GANÓ');
-  title.style.color = win ? '#e8e8e8' : '#8b0000';
-  document.getElementById('gameoverDesc').textContent = win
-    ? `El pueblo descubrió a ${asesino}.`
-    : 'Ya no queda nadie que pueda detener al Asesino.';
-  const filas = [[asesino, 'asesino'], [secuaz, 'secuaz']].filter(([n]) => n);
-  document.getElementById('gameoverRoles').innerHTML = filas
-    .map(([n, r]) => `<div class="gameover-role-row"><span>${escapeHtml(n)}</span><span class="villain-tag">${ROLES[r].nombre}</span></div>`)
+  title.textContent = info.title;
+  title.style.color = info.win ? '#e8e8e8' : '#8b0000';
+  document.getElementById('gameoverDesc').textContent = info.desc;
+  document.getElementById('gameoverRoles').innerHTML = info.villains
+    .map(v => `<div class="gameover-role-row"><span>${escapeHtml(v.name)}</span><span class="villain-tag">${escapeHtml(v.rol)}</span></div>`)
     .join('');
   showScreen('screen-gameover');
 }
@@ -831,6 +503,7 @@ function saveState() {
 
 function resetGame(fullReset = true) {
   clearTimer();
+  clearInterval(debateInterval);
   if (fullReset) {
     const hayDatos = state.phase === 'setup' && playerData.some(p => p.name);
     if (hayDatos && !confirm('¿Volver al menú? Se borran los jugadores cargados.')) return;
@@ -839,15 +512,13 @@ function resetGame(fullReset = true) {
       localStorage.removeItem(STORAGE_PLAYERS);
     } catch (e) {}
     playerData = [blankPlayer()];
-    state = freshState();
+    state = E.emptyState();
     showScreen('screen-mode');
   } else {
     // Misma partida, mismos jugadores, mismo modo y opciones
-    const { mode, rolesFalsos } = state;
-    state = freshState();
-    state.mode = mode || 'solo';
-    state.rolesFalsos = rolesFalsos;
-    state.phase = 'setup';
+    const { mode, rolesFalsos, debateSeconds } = state;
+    state = E.emptyState();
+    Object.assign(state, { mode: mode || 'solo', rolesFalsos, debateSeconds, phase: 'setup' });
     saveState();
     renderPlayers();
     showScreen('screen-setup');
@@ -859,15 +530,20 @@ function loadSaved() {
     const s = JSON.parse(localStorage.getItem(STORAGE_STATE) || 'null');
     const pd = JSON.parse(localStorage.getItem(STORAGE_PLAYERS) || 'null');
     if (Array.isArray(pd) && pd.length) playerData = pd.map(p => ({ name: String((p && p.name) || '') }));
-    if (s && typeof s === 'object') state = Object.assign(freshState(), s);
+    if (s && typeof s === 'object') {
+      // Partidas de versiones anteriores (sin ballots): se descartan, se conservan los jugadores
+      const compatible = s.phase === 'setup' || ('ballots' in s && 'nightConfirmed' in s);
+      state = compatible ? Object.assign(E.emptyState(), s)
+                         : Object.assign(E.emptyState(), { mode: s.mode, rolesFalsos: !!s.rolesFalsos, phase: 'setup' });
+    }
   } catch (e) {
-    state = freshState();
+    state = E.emptyState();
   }
   if (!playerData.length) playerData = [blankPlayer()];
 }
 
 // ── INICIO (retoma la partida donde quedó) ────────────
-function init() {
+function initLocal() {
   loadSaved();
   try {
     if (!state.mode) { showScreen('screen-mode'); return; }
@@ -884,12 +560,14 @@ function init() {
       default:           showScreen('screen-mode');
     }
   } catch (e) {
-    // Estado guardado corrupto o de una versión vieja: arrancar limpio sin perder jugadores
-    const pd = playerData;
-    state = freshState();
-    playerData = pd;
+    // Estado guardado corrupto: arrancar limpio sin perder jugadores
+    state = E.emptyState();
     showScreen('screen-mode');
   }
 }
 
-document.addEventListener('DOMContentLoaded', init);
+// sala.js decide si arrancar en modo sala; si no, se retoma la partida local
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof initSala === 'function' && initSala()) return;
+  initLocal();
+});
