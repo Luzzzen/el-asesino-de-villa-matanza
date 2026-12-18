@@ -6,6 +6,7 @@
 
 const AVATARES = [
   { id: 'ailen',       nombre: 'Ailen' },
+  { id: 'federico',    nombre: 'Federico' },
   { id: 'felipe',      nombre: 'Felipe' },
   { id: 'florencia',   nombre: 'Florencia' },
   { id: 'giuliana',    nombre: 'Giuliana' },
